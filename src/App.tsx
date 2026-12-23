@@ -23,7 +23,6 @@ import type {
   MemeOverlayLayer,
   MemeTextLayer,
   PasteTargetMode,
-  SegmentationQuality,
   ToastMessage,
 } from './types/photobooth';
 import { playCountdownBeep, playShutterSound } from './utils/sound';
@@ -34,12 +33,9 @@ export function App() {
   const [appMode, setAppMode] = useState<AppMode>('capture');
   const [activeTool, setActiveTool] = useState<InspectorTool>('background');
 
-  // 카메라 & 정밀 누끼 설정
+  // 카메라 & 자동 정밀 누끼 설정
   const [isMirrored, setIsMirrored] = useState(true);
   const [isSegmentationEnabled, setIsSegmentationEnabled] = useState(true);
-  const [segmentationQuality, setSegmentationQuality] = useState<SegmentationQuality>('accurate');
-  const [cutThreshold, setCutThreshold] = useState(0.5);
-  const [edgeFeatherPx, setEdgeFeatherPx] = useState(1.5);
   const [countdownSetting, setCountdownSetting] = useState<CountdownSeconds>(3);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -111,9 +107,6 @@ export function App() {
     isActive: appMode === 'capture',
     isMirrored,
     isSegmentationEnabled,
-    segmentationQuality,
-    cutThreshold,
-    edgeFeatherPx,
     backgroundPreset,
     customBgImage: activeCustomBg?.image ?? null,
     memeFields,
@@ -621,7 +614,6 @@ export function App() {
                   onToggleMirror={() => setIsMirrored((prev) => !prev)}
                   isSegmentationEnabled={isSegmentationEnabled}
                   onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
-                  segmentationQuality={segmentationQuality}
                   soundEnabled={soundEnabled}
                   onToggleSound={() => setSoundEnabled((prev) => !prev)}
                   countdownValue={countdownValue}
@@ -695,12 +687,6 @@ export function App() {
                   isSegmentationEnabled={isSegmentationEnabled}
                   onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
                   onEnableSegmentation={() => setIsSegmentationEnabled(true)}
-                  segmentationQuality={segmentationQuality}
-                  onChangeSegmentationQuality={setSegmentationQuality}
-                  cutThreshold={cutThreshold}
-                  onChangeCutThreshold={setCutThreshold}
-                  edgeFeatherPx={edgeFeatherPx}
-                  onChangeEdgeFeather={setEdgeFeatherPx}
                   isMirrored={isMirrored}
                   onToggleMirror={() => setIsMirrored((prev) => !prev)}
                   countdownSetting={countdownSetting}

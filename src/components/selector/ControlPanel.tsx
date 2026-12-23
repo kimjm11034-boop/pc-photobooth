@@ -1,10 +1,11 @@
 import {
+  CheckCircle2,
   Eye,
   FlipHorizontal2,
   Frame,
   Image as ImageIcon,
   LayoutGrid,
-  Scissors,
+  Settings2,
   Sparkles,
   Timer,
   Type,
@@ -19,7 +20,6 @@ import type {
   CutCount,
   MemeOverlayLayer,
   PasteTargetMode,
-  SegmentationQuality,
 } from '../../types/photobooth';
 import type { InspectorTool } from '../camera/FloatingToolDock';
 import { BackgroundSelector } from './BackgroundSelector';
@@ -54,12 +54,6 @@ interface ControlPanelProps {
   isSegmentationEnabled: boolean;
   onToggleSegmentation: () => void;
   onEnableSegmentation: () => void;
-  segmentationQuality: SegmentationQuality;
-  onChangeSegmentationQuality: (q: SegmentationQuality) => void;
-  cutThreshold: number;
-  onChangeCutThreshold: (val: number) => void;
-  edgeFeatherPx: number;
-  onChangeEdgeFeather: (val: number) => void;
   isMirrored: boolean;
   onToggleMirror: () => void;
   countdownSetting: CountdownSeconds;
@@ -104,9 +98,9 @@ const TOOL_META: Record<InspectorTool, { title: string; subtitle: string; icon: 
     icon: Frame,
   },
   cutout: {
-    title: '정밀 누끼 · 카메라 보정',
-    subtitle: '배경 잔상 제거, 경계 부드러움, 타이머 설정',
-    icon: Scissors,
+    title: '촬영 설정 · 자동 누끼',
+    subtitle: 'AI 자동 배경 제거 · 타이머 · 거울 · 사운드',
+    icon: Settings2,
   },
 };
 
@@ -143,12 +137,6 @@ export function ControlPanel({
   isSegmentationEnabled,
   onToggleSegmentation,
   onEnableSegmentation,
-  segmentationQuality,
-  onChangeSegmentationQuality,
-  cutThreshold,
-  onChangeCutThreshold,
-  edgeFeatherPx,
-  onChangeEdgeFeather,
   isMirrored,
   onToggleMirror,
   countdownSetting,
@@ -197,7 +185,7 @@ export function ControlPanel({
               ['meme-editor', '짤편집'],
               ['layout', '컷·배치'],
               ['frame', '프레임'],
-              ['cutout', '누끼'],
+              ['cutout', '설정'],
             ] as Array<[InspectorTool, string]>
           ).map(([id, label]) => (
             <button
@@ -276,101 +264,47 @@ export function ControlPanel({
 
         {activeTool === 'cutout' && (
           <div className="space-y-4">
-            {/* AI 누끼 모드 ON/OFF */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
-              <div>
-                <p className="text-xs font-extrabold text-slate-800">AI 배경 제거 (누끼)</p>
-                <p className="text-[11px] text-slate-500">인물만 분리해 원하는 배경·짤과 합성</p>
-              </div>
-              <button
-                type="button"
-                onClick={onToggleSegmentation}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
-                  isSegmentationEnabled
-                    ? 'bg-violet-600 text-white'
-                    : 'border border-slate-300 bg-white text-slate-700'
-                }`}
-              >
-                {isSegmentationEnabled ? (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    ON
-                  </>
-                ) : (
-                  <>
-                    <Eye className="h-3.5 w-3.5" />
-                    원본
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* 정밀도 모델 선택 */}
-            <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3">
-              <p className="text-xs font-extrabold text-slate-800">누끼 모델 정밀도</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onChangeSegmentationQuality('accurate')}
-                  className={`rounded-xl border p-2.5 text-left transition ${
-                    segmentationQuality === 'accurate'
-                      ? 'border-violet-500 bg-violet-50 text-violet-900'
-                      : 'border-slate-200 bg-slate-50 text-slate-600'
-                  }`}
-                >
-                  <p className="text-xs font-extrabold">고정밀 모드 (추천)</p>
-                  <p className="mt-0.5 text-[10.5px] opacity-75">256×256 정밀 경계 분리</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeSegmentationQuality('fast')}
-                  className={`rounded-xl border p-2.5 text-left transition ${
-                    segmentationQuality === 'fast'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-600'
-                  }`}
-                >
-                  <p className="text-xs font-extrabold">고속 모드</p>
-                  <p className="mt-0.5 text-[10.5px] opacity-75">저사양 PC 부드러운 프레임</p>
-                </button>
-              </div>
-
-              {/* 슬라이더 2종 */}
-              <div className="space-y-3 pt-2">
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-xs font-bold text-slate-700">
-                    <span>배경 컷 강도 (주변 잔상 제거)</span>
-                    <span className="font-mono text-violet-700">{Math.round(cutThreshold * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={25}
-                    max={78}
-                    step={1}
-                    value={Math.round(cutThreshold * 100)}
-                    onChange={(e) => onChangeCutThreshold(Number(e.target.value) / 100)}
-                    className="h-1.5 w-full accent-violet-600"
-                  />
-                  <p className="text-[10.5px] text-slate-400">
-                    주변 배경이 남으면 수치를 높이고, 머리카락이 잘리면 낮춰주세요.
+            {/* 자동 정밀 AI 누끼 상태 카드 */}
+            <div className="space-y-3 rounded-2xl border border-violet-200 bg-violet-50/60 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-violet-950">AI 자동 정밀 누끼</p>
+                  <p className="text-[11px] font-medium text-violet-700/85">
+                    별도 조절 없이 인물만 자동으로 깔끔하게 분리
                   </p>
-                </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleSegmentation}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
+                    isSegmentationEnabled
+                      ? 'bg-violet-600 text-white'
+                      : 'border border-slate-300 bg-white text-slate-700'
+                  }`}
+                >
+                  {isSegmentationEnabled ? (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      ON
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" />
+                      원본
+                    </>
+                  )}
+                </button>
+              </div>
 
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-xs font-bold text-slate-700">
-                    <span>경계 부드러움 (Feathering)</span>
-                    <span className="font-mono text-violet-700">{edgeFeatherPx}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={6}
-                    step={0.5}
-                    value={edgeFeatherPx}
-                    onChange={(e) => onChangeEdgeFeather(Number(e.target.value))}
-                    className="h-1.5 w-full accent-violet-600"
-                  />
-                </label>
+              <div className="space-y-1.5 rounded-xl bg-white/85 p-2.5 text-[11px] font-medium text-slate-600">
+                <p className="flex items-center gap-1.5 text-emerald-700 font-bold">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  6-클래스 인물 인식 (머리카락·얼굴·피부·옷·안경)
+                </p>
+                <p className="flex items-center gap-1.5 text-emerald-700 font-bold">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  뒤쪽 의자·커튼·벽 잡물체 자동 인식 및 제거
+                </p>
               </div>
             </div>
 

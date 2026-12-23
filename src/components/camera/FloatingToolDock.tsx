@@ -3,7 +3,7 @@ import {
   Frame,
   Image as ImageIcon,
   LayoutGrid,
-  Scissors,
+  Settings2,
   SlidersHorizontal,
   Timer,
   Type,
@@ -137,8 +137,8 @@ export function FloatingToolDock({
           onClick={() => onSelectTool('cutout')}
           className={toolButtonClass('cutout')}
         >
-          <Scissors className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">누끼 보정</span>
+          <Settings2 className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">촬영 설정</span>
         </button>
 
         <button

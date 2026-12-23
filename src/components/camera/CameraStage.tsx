@@ -13,7 +13,6 @@ import {
 import type {
   BackgroundPreset,
   MemeOverlayLayer,
-  SegmentationQuality,
 } from '../../types/photobooth';
 import type { SegmentationStatus } from '../../hooks/useSegmentation';
 import type { WebcamDevice, WebcamStatus } from '../../hooks/useWebcam';
@@ -34,7 +33,6 @@ interface CameraStageProps {
   onToggleMirror: () => void;
   isSegmentationEnabled: boolean;
   onToggleSegmentation: () => void;
-  segmentationQuality: SegmentationQuality;
   soundEnabled: boolean;
   onToggleSound: () => void;
   countdownValue: number | null;
@@ -73,7 +71,6 @@ export function CameraStage({
   onToggleMirror,
   isSegmentationEnabled,
   onToggleSegmentation,
-  segmentationQuality,
   soundEnabled,
   onToggleSound,
   countdownValue,
@@ -145,7 +142,7 @@ export function CameraStage({
             {isSegmentationEnabled ? (
               <>
                 <Sparkles className="h-3.5 w-3.5" />
-                정밀 누끼 ({segmentationQuality === 'accurate' ? '고정밀' : '고속'})
+                AI 자동 누끼 ON
               </>
             ) : (
               <>

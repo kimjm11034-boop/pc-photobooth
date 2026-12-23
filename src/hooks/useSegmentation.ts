@@ -1,67 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BackgroundPreset, MemeOverlayLayer, SegmentationQuality } from '../types/photobooth';
+import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import type { BackgroundPreset, MemeOverlayLayer } from '../types/photobooth';
 import { drawMemeLayers } from '../utils/memeLayers';
 
-/** MediaPipe SelfieSegmentation 전역 타입 선언 */
-interface SelfieSegmentationResults {
-  image: CanvasImageSource;
-  segmentationMask: CanvasImageSource;
-}
-
-interface SelfieSegmentationInstance {
-  setOptions: (options: { modelSelection: 0 | 1; selfieMode?: boolean }) => void;
-  onResults: (callback: (results: SelfieSegmentationResults) => void) => void;
-  send: (input: { image: HTMLVideoElement }) => Promise<void>;
-  close: () => Promise<void>;
-}
-
-interface SelfieSegmentationConstructor {
-  new (config: { locateFile: (file: string) => string }): SelfieSegmentationInstance;
-}
-
-declare global {
-  interface Window {
-    SelfieSegmentation?: SelfieSegmentationConstructor;
-  }
-}
-
-let scriptLoadPromise: Promise<SelfieSegmentationConstructor> | null = null;
-
-const MEDIAPIPE_BASE = `${import.meta.env.BASE_URL}mediapipe/selfie_segmentation`;
-
-/** 알파 매트 정밀 후처리 해상도 (고속·고정밀 균형) */
-const MASK_PROC_W = 320;
-const MASK_PROC_H = 180;
-
-function loadSelfieSegmentationScript(): Promise<SelfieSegmentationConstructor> {
-  if (window.SelfieSegmentation) {
-    return Promise.resolve(window.SelfieSegmentation);
-  }
-  if (scriptLoadPromise) {
-    return scriptLoadPromise;
-  }
-
-  scriptLoadPromise = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = `${MEDIAPIPE_BASE}/selfie_segmentation.js`;
-    script.async = true;
-    script.onload = () => {
-      if (window.SelfieSegmentation) {
-        resolve(window.SelfieSegmentation);
-      } else {
-        scriptLoadPromise = null;
-        reject(new Error('MediaPipe SelfieSegmentation 생성자를 찾을 수 없습니다.'));
-      }
-    };
-    script.onerror = () => {
-      scriptLoadPromise = null;
-      reject(new Error('MediaPipe 세그멘테이션 스크립트 로드에 실패했습니다.'));
-    };
-    document.head.appendChild(script);
-  });
-
-  return scriptLoadPromise;
-}
+const BASE_URL = import.meta.env.BASE_URL;
+const TASKS_WASM_DIR = `${BASE_URL}mediapipe/tasks-vision/wasm`;
+const MULTICLASS_MODEL_URL = `${BASE_URL}mediapipe/selfie_multiclass_256x256.tflite`;
 
 export type SegmentationStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -72,11 +16,6 @@ export interface UseSegmentationParams {
   isActive: boolean;
   isMirrored: boolean;
   isSegmentationEnabled: boolean;
-  segmentationQuality: SegmentationQuality;
-  /** 배경 컷 임계값 (0.25 ~ 0.75, 높을수록 주변 배경 잔상 강하게 제거) */
-  cutThreshold: number;
-  /** 경계 부드러움(px) */
-  edgeFeatherPx: number;
   backgroundPreset: BackgroundPreset;
   customBgImage: HTMLImageElement | null;
   memeFields: Record<string, string>;
@@ -94,6 +33,182 @@ export interface UseSegmentationResult {
   captureCurrentFrame: () => CapturedFrameResult | null;
 }
 
+/**
+ * 6-클래스(배경/머리카락/몸피부/얼굴피부/옷/액세서리) 신뢰도 마스크에서
+ * 수동 설정 없이 자동으로:
+ * 1) 연결 요소 분석(BFS)으로 인물과 떨어진 배경 잡물체(의자·커튼·벽·포스터 등) 완전 제거
+ * 2) 머리카락은 부드럽게, 어깨·옷·배경 경계는 단단하게 컷(후광/잔상 차단)
+ * 3) 적응형 프레임 안정화(EMA)로 떨림 없는 정밀 알파 매트 생성
+ */
+function buildAutoRefinedMask(
+  bgProb: Float32Array,
+  hairProb: Float32Array | null,
+  w: number,
+  h: number,
+  prevAlpha: Float32Array,
+  labels: Int32Array,
+  queue: Int32Array,
+  outRgba: Uint8ClampedArray
+) {
+  const total = w * h;
+  labels.fill(0);
+
+  // 1) 코어 인물 이진화 후 연결 요소(Connected Components) 탐색
+  //    배경 잡물체(의자 등받이, 문, 벽 장식 등)는 인물과 분리되어 있으므로 자동 필터링됨
+  let compCount = 0;
+  const compAreas: number[] = [0];
+  const compScores: number[] = [0];
+  const compTouchesLower: boolean[] = [false];
+
+  const lowerThresholdY = Math.floor(h * 0.48);
+
+  for (let i = 0; i < total; i++) {
+    if (labels[i] !== 0) continue;
+    // 코어 인물 임계값: 배경 확률 < 0.44 (즉 인물 확률 > 0.56)
+    if (bgProb[i] >= 0.44) continue;
+
+    compCount += 1;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+    labels[i] = compCount;
+
+    let area = 0;
+    let centerWeightSum = 0;
+    let touchesLower = false;
+
+    while (head < tail) {
+      const idx = queue[head++];
+      area += 1;
+
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (y >= lowerThresholdY) touchesLower = true;
+
+      // 화면 중앙~하단에 위치한 인물일수록 높은 가중치 부여
+      const nx = (x / w - 0.5) * 2; // -1 ~ 1
+      const ny = y / h; // 0 ~ 1
+      centerWeightSum += (1.25 - Math.abs(nx) * 0.6) * (0.6 + ny * 0.7);
+
+      // 4-방향 이웃 탐색
+      if (x > 0) {
+        const n = idx - 1;
+        if (labels[n] === 0 && bgProb[n] < 0.44) {
+          labels[n] = compCount;
+          queue[tail++] = n;
+        }
+      }
+      if (x + 1 < w) {
+        const n = idx + 1;
+        if (labels[n] === 0 && bgProb[n] < 0.44) {
+          labels[n] = compCount;
+          queue[tail++] = n;
+        }
+      }
+      if (y > 0) {
+        const n = idx - w;
+        if (labels[n] === 0 && bgProb[n] < 0.44) {
+          labels[n] = compCount;
+          queue[tail++] = n;
+        }
+      }
+      if (y + 1 < h) {
+        const n = idx + w;
+        if (labels[n] === 0 && bgProb[n] < 0.44) {
+          labels[n] = compCount;
+          queue[tail++] = n;
+        }
+      }
+    }
+
+    compAreas.push(area);
+    compScores.push(centerWeightSum);
+    compTouchesLower.push(touchesLower);
+  }
+
+  // 주 인물 컴포넌트 선정
+  let mainComp = 0;
+  let bestScore = 0;
+  for (let c = 1; c <= compCount; c++) {
+    if (compScores[c] > bestScore) {
+      bestScore = compScores[c];
+      mainComp = c;
+    }
+  }
+
+  const mainArea = mainComp > 0 ? compAreas[mainComp] : 0;
+  const keepComp = new Uint8Array(compCount + 1);
+  if (mainComp > 0 && mainArea >= total * 0.015) {
+    keepComp[mainComp] = 1;
+    // 2인 이상 함께 찍는 경우: 주 인물의 22% 이상 크기이면서 하단부에 걸친 인물만 추가 허용
+    for (let c = 1; c <= compCount; c++) {
+      if (c !== mainComp && compTouchesLower[c] && compAreas[c] >= mainArea * 0.22) {
+        keepComp[c] = 1;
+      }
+    }
+  }
+
+  // 2) 선택된 인물 영역 + 2px 머리카락/경계 프린지만 허용하고 나머지 배경은 완전 0 처리
+  for (let y = 0; y < h; y++) {
+    const rowOffset = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = rowOffset + x;
+      let insidePerson = keepComp[labels[i]] === 1;
+
+      // 경계 1~2px 안티앨리어싱을 위해 인접 코어 픽셀 확인
+      if (!insidePerson && bgProb[i] < 0.68) {
+        if (
+          (x > 0 && keepComp[labels[i - 1]] === 1) ||
+          (x + 1 < w && keepComp[labels[i + 1]] === 1) ||
+          (y > 0 && keepComp[labels[i - w]] === 1) ||
+          (y + 1 < h && keepComp[labels[i + w]] === 1) ||
+          (x > 1 && keepComp[labels[i - 2]] === 1) ||
+          (x + 2 < w && keepComp[labels[i + 2]] === 1) ||
+          (y > 1 && keepComp[labels[i - w * 2]] === 1) ||
+          (y + 2 < h && keepComp[labels[i + w * 2]] === 1)
+        ) {
+          insidePerson = true;
+        }
+      }
+
+      let targetAlpha = 0;
+      if (insidePerson) {
+        const personConf = 1 - bgProb[i];
+        const isHair = hairProb !== null && hairProb[i] > 0.22;
+
+        // 머리카락은 자연스럽게, 어깨/옷/벽 경계는 배경 잔상 없이 확실하게 컷
+        const low = isHair ? 0.38 : 0.56;
+        const high = isHair ? 0.72 : 0.82;
+
+        if (personConf <= low) {
+          targetAlpha = 0;
+        } else if (personConf >= high) {
+          targetAlpha = 1;
+        } else {
+          const t = (personConf - low) / (high - low);
+          targetAlpha = t * t * (3 - 2 * t);
+        }
+      }
+
+      // 3) 적응형 프레임 안정화 (정지 시 떨림 제거, 움직임 시 잔상 없이 즉시 추적)
+      const prev = prevAlpha[i];
+      const diff = Math.abs(targetAlpha - prev);
+      const blend = diff < 0.24 ? 0.62 : 0.92;
+      const smooth = prev + (targetAlpha - prev) * blend;
+      prevAlpha[i] = smooth;
+
+      // 극미세 반투명 잔상 완전 제거
+      const finalAlpha = smooth < 0.05 ? 0 : smooth > 0.96 ? 1 : smooth;
+
+      const pIdx = i * 4;
+      outRgba[pIdx] = 255;
+      outRgba[pIdx + 1] = 255;
+      outRgba[pIdx + 2] = 255;
+      outRgba[pIdx + 3] = Math.round(finalAlpha * 255);
+    }
+  }
+}
+
 export function useSegmentation({
   videoRef,
   canvasRef,
@@ -101,9 +216,6 @@ export function useSegmentation({
   isActive,
   isMirrored,
   isSegmentationEnabled,
-  segmentationQuality,
-  cutThreshold,
-  edgeFeatherPx,
   backgroundPreset,
   customBgImage,
   memeFields,
@@ -112,19 +224,21 @@ export function useSegmentation({
   const [segmentationStatus, setSegmentationStatus] = useState<SegmentationStatus>('idle');
   const [segmentationError, setSegmentationError] = useState<string | null>(null);
 
-  const segmenterRef = useRef<SelfieSegmentationInstance | null>(null);
-  const refinedMaskCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const personCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const segmenterRef = useRef<ImageSegmenter | null>(null);
+  const maskProcCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const personCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   const prevAlphaRef = useRef<Float32Array | null>(null);
-  const isSendingRef = useRef(false);
+  const labelsRef = useRef<Int32Array | null>(null);
+  const queueRef = useRef<Int32Array | null>(null);
+  const maskImgDataRef = useRef<ImageData | null>(null);
+  const lastVideoTimeRef = useRef<number>(-1);
+  const lastTimestampRef = useRef<number>(0);
 
   const optionsRef = useRef({
     isMirrored,
     isSegmentationEnabled,
-    segmentationQuality,
-    cutThreshold,
-    edgeFeatherPx,
     backgroundPreset,
     customBgImage,
     memeFields,
@@ -135,36 +249,12 @@ export function useSegmentation({
     optionsRef.current = {
       isMirrored,
       isSegmentationEnabled,
-      segmentationQuality,
-      cutThreshold,
-      edgeFeatherPx,
       backgroundPreset,
       customBgImage,
       memeFields,
       memeLayers,
     };
-  }, [
-    isMirrored,
-    isSegmentationEnabled,
-    segmentationQuality,
-    cutThreshold,
-    edgeFeatherPx,
-    backgroundPreset,
-    customBgImage,
-    memeFields,
-    memeLayers,
-  ]);
-
-  // 정밀도 모델(0: 256x256 고정밀 / 1: 144x256 고속) 실시간 반영
-  useEffect(() => {
-    if (segmenterRef.current) {
-      segmenterRef.current.setOptions({
-        modelSelection: segmentationQuality === 'accurate' ? 0 : 1,
-        selfieMode: false,
-      });
-      prevAlphaRef.current = null;
-    }
-  }, [segmentationQuality]);
+  }, [isMirrored, isSegmentationEnabled, backgroundPreset, customBgImage, memeFields, memeLayers]);
 
   const ensureAuxCanvas = useCallback(
     (ref: React.MutableRefObject<HTMLCanvasElement | null>, w: number, h: number) => {
@@ -180,81 +270,14 @@ export function useSegmentation({
     []
   );
 
-  /**
-   * MediaPipe 원시 마스크에
-   * 1) 적응형 프레임 시간 보정(Temporal EMA - 경계 떨림 제거)
-   * 2) Smoothstep 임계값 커브(주변 반투명 배경 잔상/후광 깔끔 제거)
-   * 3) 경계 1px 수축(Erosion 유사 효과)로 머리카락·어깨 라인 정확도 향상
-   */
-  const refineSegmentationMask = useCallback(
-    (rawMask: CanvasImageSource, threshold: number): HTMLCanvasElement => {
-      const procCanvas = ensureAuxCanvas(refinedMaskCanvasRef, MASK_PROC_W, MASK_PROC_H);
-      const ctx = procCanvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return procCanvas;
-
-      ctx.clearRect(0, 0, MASK_PROC_W, MASK_PROC_H);
-      ctx.drawImage(rawMask, 0, 0, MASK_PROC_W, MASK_PROC_H);
-
-      const imgData = ctx.getImageData(0, 0, MASK_PROC_W, MASK_PROC_H);
-      const data = imgData.data;
-      const total = MASK_PROC_W * MASK_PROC_H;
-
-      let prev = prevAlphaRef.current;
-      if (!prev || prev.length !== total) {
-        prev = new Float32Array(total);
-        prevAlphaRef.current = prev;
-      }
-
-      // Smoothstep 경계 구간 (반투명 배경 잔상을 깔끔하게 컷하면서 머리카락 경계는 자연스럽게 유지)
-      const softness = 0.14;
-      const low = Math.max(0.06, threshold - softness);
-      const high = Math.min(0.96, threshold + softness);
-      const invSpan = 1 / Math.max(0.01, high - low);
-
-      for (let i = 0; i < total; i++) {
-        const idx = i * 4;
-        // MediaPipe SelfieSegmentation 마스크는 alpha 및 R 채널에 신뢰도 저장
-        const rawAlpha = Math.max(data[idx], data[idx + 3]) / 255;
-        const p = prev[i];
-        const diff = Math.abs(rawAlpha - p);
-
-        // 움직임이 적으면 강하게 안정화(떨림 제거), 움직임이 크면 즉시 추적(잔상 방지)
-        const blend = diff < 0.28 ? 0.58 : 0.9;
-        const smoothed = p + (rawAlpha - p) * blend;
-        prev[i] = smoothed;
-
-        let out = 0;
-        if (smoothed <= low) {
-          out = 0;
-        } else if (smoothed >= high) {
-          out = 1;
-        } else {
-          const t = (smoothed - low) * invSpan;
-          out = t * t * (3 - 2 * t);
-        }
-
-        const alphaByte = Math.round(out * 255);
-        data[idx] = 255;
-        data[idx + 1] = 255;
-        data[idx + 2] = 255;
-        data[idx + 3] = alphaByte;
-      }
-
-      ctx.putImageData(imgData, 0, 0);
-      return procCanvas;
-    },
-    [ensureAuxCanvas]
-  );
-
-  /** 정제된 마스크 + 미세 페더링으로 투명 인물 누끼 캔버스를 생성합니다. */
+  /** 정제된 자동 알파 매트로 투명 인물 누끼 캔버스를 합성합니다. */
   const buildPersonCutout = useCallback(
     (
-      videoOrImage: CanvasImageSource,
-      refinedMask: CanvasImageSource,
+      video: HTMLVideoElement,
+      refinedMask: HTMLCanvasElement,
       w: number,
       h: number,
-      mirrored: boolean,
-      featherPx: number
+      mirrored: boolean
     ): HTMLCanvasElement => {
       const maskCanvas = ensureAuxCanvas(maskCanvasRef, w, h);
       const maskCtx = maskCanvas.getContext('2d');
@@ -263,9 +286,8 @@ export function useSegmentation({
         maskCtx.clearRect(0, 0, w, h);
         maskCtx.imageSmoothingEnabled = true;
         maskCtx.imageSmoothingQuality = 'high';
-        if (featherPx > 0) {
-          maskCtx.filter = `blur(${featherPx}px)`;
-        }
+        // 미세 1px 안티앨리어싱으로 계단 현상만 부드럽게 정돈
+        maskCtx.filter = 'blur(1px)';
         if (mirrored) {
           maskCtx.translate(w, 0);
           maskCtx.scale(-1, 1);
@@ -285,7 +307,7 @@ export function useSegmentation({
           personCtx.translate(w, 0);
           personCtx.scale(-1, 1);
         }
-        personCtx.drawImage(videoOrImage, 0, 0, w, h);
+        personCtx.drawImage(video, 0, 0, w, h);
         personCtx.restore();
       }
 
@@ -294,9 +316,8 @@ export function useSegmentation({
     [ensureAuxCanvas]
   );
 
-  /** 프리뷰 캔버스에 현재 프레임을 합성해 렌더링합니다. */
   const renderPreviewFrame = useCallback(
-    (sourceImage: CanvasImageSource, refinedMask: CanvasImageSource | null, w: number, h: number) => {
+    (video: HTMLVideoElement, refinedMask: HTMLCanvasElement | null, w: number, h: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       if (canvas.width !== w || canvas.height !== h) {
@@ -309,7 +330,6 @@ export function useSegmentation({
       const {
         isMirrored: mirrored,
         isSegmentationEnabled: segEnabled,
-        edgeFeatherPx: featherPx,
         backgroundPreset: bgPreset,
         customBgImage: customImg,
         memeFields: fields,
@@ -322,7 +342,7 @@ export function useSegmentation({
       if (segEnabled && refinedMask) {
         bgPreset.drawBackground(ctx, w, h, { customImage: customImg, memeFields: fields });
         drawMemeLayers(ctx, w, h, layers, 'behind');
-        const personCanvas = buildPersonCutout(sourceImage, refinedMask, w, h, mirrored, featherPx);
+        const personCanvas = buildPersonCutout(video, refinedMask, w, h, mirrored);
         ctx.drawImage(personCanvas, 0, 0, w, h);
         bgPreset.drawForegroundOverlay?.(ctx, w, h, { customImage: customImg, memeFields: fields });
         drawMemeLayers(ctx, w, h, layers, 'front');
@@ -332,7 +352,7 @@ export function useSegmentation({
           ctx.translate(w, 0);
           ctx.scale(-1, 1);
         }
-        ctx.drawImage(sourceImage, 0, 0, w, h);
+        ctx.drawImage(video, 0, 0, w, h);
         ctx.restore();
         drawMemeLayers(ctx, w, h, layers, 'front');
       }
@@ -342,7 +362,7 @@ export function useSegmentation({
     [buildPersonCutout, canvasRef]
   );
 
-  // MediaPipe 모델 초기화 (최초 1회)
+  // MediaPipe Tasks Vision 6-클래스 자동 정밀 누끼 모델 초기화
   useEffect(() => {
     if (!isActive || !isCameraReady) return;
 
@@ -358,42 +378,47 @@ export function useSegmentation({
       setSegmentationError(null);
 
       try {
-        const SelfieSegmentation = await loadSelfieSegmentationScript();
+        const vision = await FilesetResolver.forVisionTasks(TASKS_WASM_DIR);
         if (cancelled) return;
 
-        const segmenter = new SelfieSegmentation({
-          locateFile: (file) => `${MEDIAPIPE_BASE}/${file}`,
-        });
+        let segmenter: ImageSegmenter;
+        try {
+          segmenter = await ImageSegmenter.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: MULTICLASS_MODEL_URL,
+              delegate: 'GPU',
+            },
+            runningMode: 'VIDEO',
+            outputCategoryMask: false,
+            outputConfidenceMasks: true,
+          });
+        } catch {
+          // GPU delegate 미지원 환경에서는 CPU로 자동 폴백
+          segmenter = await ImageSegmenter.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: MULTICLASS_MODEL_URL,
+              delegate: 'CPU',
+            },
+            runningMode: 'VIDEO',
+            outputCategoryMask: false,
+            outputConfidenceMasks: true,
+          });
+        }
 
-        segmenter.setOptions({
-          modelSelection: optionsRef.current.segmentationQuality === 'accurate' ? 0 : 1,
-          selfieMode: false,
-        });
-
-        segmenter.onResults((results) => {
-          const video = videoRef.current;
-          const w = video?.videoWidth || 1280;
-          const h = video?.videoHeight || 720;
-
-          const refined = refineSegmentationMask(
-            results.segmentationMask,
-            optionsRef.current.cutThreshold
-          );
-
-          renderPreviewFrame(results.image, refined, w, h);
-        });
+        if (cancelled) {
+          segmenter.close();
+          return;
+        }
 
         segmenterRef.current = segmenter;
-        if (!cancelled) {
-          setSegmentationStatus('ready');
-        }
+        setSegmentationStatus('ready');
       } catch (err) {
         if (!cancelled) {
           setSegmentationStatus('error');
           setSegmentationError(
             err instanceof Error
-              ? err.message
-              : 'AI 누끼 모델을 불러오지 못했습니다. 원본 카메라 모드로 계속 촬영할 수 있습니다.'
+              ? `AI 누끼 모델 로드 실패: ${err.message}`
+              : 'AI 누끼 모델을 불러오지 못했습니다. 원본 카메라 모드로 촬영할 수 있습니다.'
           );
         }
       }
@@ -404,72 +429,109 @@ export function useSegmentation({
     return () => {
       cancelled = true;
     };
-  }, [isActive, isCameraReady, refineSegmentationMask, renderPreviewFrame, videoRef]);
+  }, [isActive, isCameraReady]);
 
+  // 언마운트 시 정리
   useEffect(() => {
     return () => {
       if (segmenterRef.current) {
-        void segmenterRef.current.close();
+        segmenterRef.current.close();
         segmenterRef.current = null;
       }
     };
   }, []);
 
-  // 실시간 프레임 루프
+  // 실시간 프레임 처리 루프
   useEffect(() => {
     if (!isActive || !isCameraReady) return;
 
     let rafId = 0;
     let stopped = false;
 
-    const tick = async () => {
+    const tick = () => {
       if (stopped) return;
       const video = videoRef.current;
+
       if (video && video.readyState >= 2 && video.videoWidth > 0) {
         const w = video.videoWidth;
         const h = video.videoHeight;
 
         if (optionsRef.current.isSegmentationEnabled && segmenterRef.current) {
-          if (!isSendingRef.current) {
-            isSendingRef.current = true;
+          const currentTime = video.currentTime;
+          if (currentTime !== lastVideoTimeRef.current) {
+            lastVideoTimeRef.current = currentTime;
+            const ts = Math.max(lastTimestampRef.current + 1, Math.round(performance.now()));
+            lastTimestampRef.current = ts;
             try {
-              await segmenterRef.current.send({ image: video });
+              const result = segmenterRef.current.segmentForVideo(video, ts);
+              const masks = result.confidenceMasks;
+              if (masks && masks.length > 0) {
+                const bgMask = masks[0];
+                const hairMask = masks.length > 1 ? masks[1] : null;
+                const mw = bgMask.width;
+                const mh = bgMask.height;
+                const total = mw * mh;
+
+                const procCanvas = ensureAuxCanvas(maskProcCanvasRef, mw, mh);
+                const procCtx = procCanvas.getContext('2d');
+
+                if (procCtx) {
+                  if (!prevAlphaRef.current || prevAlphaRef.current.length !== total) {
+                    prevAlphaRef.current = new Float32Array(total);
+                    labelsRef.current = new Int32Array(total);
+                    queueRef.current = new Int32Array(total);
+                    maskImgDataRef.current = procCtx.createImageData(mw, mh);
+                  }
+
+                  const bgData = bgMask.getAsFloat32Array();
+                  const hairData = hairMask ? hairMask.getAsFloat32Array() : null;
+
+                  buildAutoRefinedMask(
+                    bgData,
+                    hairData,
+                    mw,
+                    mh,
+                    prevAlphaRef.current,
+                    labelsRef.current!,
+                    queueRef.current!,
+                    maskImgDataRef.current!.data
+                  );
+
+                  procCtx.putImageData(maskImgDataRef.current!, 0, 0);
+                }
+              }
+              result.close();
             } catch {
-              renderPreviewFrame(video, null, w, h);
-            } finally {
-              isSendingRef.current = false;
+              // 프레임 단위 일시 오류는 직전 정제 마스크 유지
             }
           }
+          renderPreviewFrame(video, maskProcCanvasRef.current, w, h);
         } else {
           renderPreviewFrame(video, null, w, h);
         }
       }
 
       if (!stopped) {
-        rafId = requestAnimationFrame(() => {
-          void tick();
-        });
+        rafId = requestAnimationFrame(tick);
       }
     };
 
-    rafId = requestAnimationFrame(() => {
-      void tick();
-    });
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       stopped = true;
       cancelAnimationFrame(rafId);
     };
-  }, [isActive, isCameraReady, renderPreviewFrame, videoRef]);
+  }, [ensureAuxCanvas, isActive, isCameraReady, renderPreviewFrame, videoRef]);
 
-  /** 현재 웹캠 프레임에서 원본(raw)과 정밀 투명 누끼(cutout)를 동시에 캡처합니다. */
+  /** 현재 웹캠 프레임에서 원본(raw)과 자동 정밀 투명 누끼(cutout)를 동시에 캡처합니다. */
   const captureCurrentFrame = useCallback((): CapturedFrameResult | null => {
     const video = videoRef.current;
     if (!video || video.readyState < 2 || video.videoWidth === 0) return null;
 
     const w = video.videoWidth;
     const h = video.videoHeight;
-    const { isMirrored: mirrored, edgeFeatherPx: featherPx } = optionsRef.current;
+    const { isMirrored: mirrored } = optionsRef.current;
 
     const rawCanvas = document.createElement('canvas');
     rawCanvas.width = w;
@@ -487,15 +549,8 @@ export function useSegmentation({
     const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.94);
 
     let cutoutDataUrl: string | null = null;
-    if (refinedMaskCanvasRef.current) {
-      const personCanvas = buildPersonCutout(
-        video,
-        refinedMaskCanvasRef.current,
-        w,
-        h,
-        mirrored,
-        featherPx
-      );
+    if (maskProcCanvasRef.current) {
+      const personCanvas = buildPersonCutout(video, maskProcCanvasRef.current, w, h, mirrored);
       cutoutDataUrl = personCanvas.toDataURL('image/png');
     }
 
