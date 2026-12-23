@@ -4,7 +4,56 @@ export type CutCount = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export type CountdownSeconds = 0 | 3 | 5;
 
-export type BackgroundCategory = 'solid' | 'gradient' | 'meme' | 'custom';
+export type SegmentationQuality = 'accurate' | 'fast';
+
+export type BackgroundCategory = 'solid' | 'meme' | 'custom';
+
+export type PasteTargetMode = 'background' | 'sticker';
+
+export type MemeTextStyle = 'outline' | 'subtitle' | 'badge' | 'bubble';
+
+export type LayerPlacement = 'front' | 'behind';
+
+export interface MemeTextLayer {
+  id: string;
+  kind: 'text';
+  text: string;
+  /** 0 ~ 1 정규화 위치 */
+  x: number;
+  y: number;
+  /** 캔버스 높이 대비 % (4 ~ 16) */
+  fontSize: number;
+  color: string;
+  style: MemeTextStyle;
+  placement: LayerPlacement;
+}
+
+export interface MemeImageLayer {
+  id: string;
+  kind: 'image';
+  name: string;
+  url: string;
+  image: HTMLImageElement;
+  /** 0 ~ 1 정규화 위치 */
+  x: number;
+  y: number;
+  /** 캔버스 너비 대비 비율 (0.1 ~ 0.9) */
+  scale: number;
+  /** 회전 각도 (-180 ~ 180) */
+  rotation: number;
+  placement: LayerPlacement;
+}
+
+export type MemeOverlayLayer = MemeTextLayer | MemeImageLayer;
+
+export interface CustomMemeTemplate {
+  id: string;
+  name: string;
+  baseBackgroundId: string;
+  customBgId: string | null;
+  memeText: string;
+  layers: MemeOverlayLayer[];
+}
 
 export interface BackgroundDrawOptions {
   customImage?: HTMLImageElement | null;
@@ -17,6 +66,9 @@ export interface BackgroundPreset {
   category: BackgroundCategory;
   badge?: string;
   previewCss: string;
+  supportsMemeText?: boolean;
+  memeTextLabel?: string;
+  memeTextPlaceholder?: string;
   /** 인물 뒤에 그려지는 배경 */
   drawBackground: (
     ctx: CanvasRenderingContext2D,
@@ -33,8 +85,15 @@ export interface BackgroundPreset {
   ) => void;
 }
 
+export interface CustomBackgroundItem {
+  id: string;
+  name: string;
+  url: string;
+  image: HTMLImageElement;
+}
+
 export interface LayoutSlot {
-  /** 전체 출력 캔버스 기준 정규화 좌표 (0 ~ 1) 또는 픽셀 계산용 상대 좌표 */
+  /** 사진 영역 내부에서의 정규화 좌표 (0 ~ 1) */
   x: number;
   y: number;
   w: number;
@@ -46,16 +105,13 @@ export interface LayoutPreset {
   name: string;
   cutCount: CutCount;
   description: string;
-  /** 고해상도 출력 기준 캔버스 크기 (px, 최소 1200px 이상 기준) */
   canvasWidth: number;
   canvasHeight: number;
-  /** 상단 여백, 좌우 여백, 하단 텍스트 영역 높이 (px) */
   paddingTop: number;
   paddingX: number;
   footerHeight: number;
   gap: number;
   borderRadius: number;
-  /** 사진 영역 내부에서의 슬롯 비율 배치 (0 ~ 1) */
   slots: LayoutSlot[];
 }
 
@@ -87,11 +143,8 @@ export interface FramePreset {
 
 export interface CapturedCut {
   id: string;
-  /** 좌우반전까지 반영된 원본 카메라 프레임 DataURL */
   rawDataUrl: string;
-  /** MediaPipe 누끼 마스크 + 페더링이 적용된 투명 PNG DataURL */
   cutoutDataUrl: string | null;
-  /** 촬영 시각 */
   capturedAt: number;
 }
 

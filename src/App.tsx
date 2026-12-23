@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { CameraStage } from './components/camera/CameraStage';
 import { FilmStripBar } from './components/camera/FilmStripBar';
+import { FloatingToolDock, type InspectorTool } from './components/camera/FloatingToolDock';
 import { ToastContainer } from './components/common/ToastContainer';
 import { EditorView } from './components/editor/EditorView';
 import { ControlPanel } from './components/selector/ControlPanel';
@@ -15,7 +16,14 @@ import type {
   AppMode,
   CapturedCut,
   CountdownSeconds,
+  CustomBackgroundItem,
+  CustomMemeTemplate,
   CutCount,
+  MemeImageLayer,
+  MemeOverlayLayer,
+  MemeTextLayer,
+  PasteTargetMode,
+  SegmentationQuality,
   ToastMessage,
 } from './types/photobooth';
 import { playCountdownBeep, playShutterSound } from './utils/sound';
@@ -24,20 +32,28 @@ const INITIAL_CUT_COUNT: CutCount = 4;
 
 export function App() {
   const [appMode, setAppMode] = useState<AppMode>('capture');
+  const [activeTool, setActiveTool] = useState<InspectorTool>('background');
 
-  // 카메라 & 누끼 설정
+  // 카메라 & 정밀 누끼 설정
   const [isMirrored, setIsMirrored] = useState(true);
   const [isSegmentationEnabled, setIsSegmentationEnabled] = useState(true);
-  const [edgeFeatherPx, setEdgeFeatherPx] = useState(3);
+  const [segmentationQuality, setSegmentationQuality] = useState<SegmentationQuality>('accurate');
+  const [cutThreshold, setCutThreshold] = useState(0.5);
+  const [edgeFeatherPx, setEdgeFeatherPx] = useState(1.5);
   const [countdownSetting, setCountdownSetting] = useState<CountdownSeconds>(3);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  // 배경 · 컷 수 · 레이아웃 · 프레임 설정
-  const [selectedBackgroundId, setSelectedBackgroundId] = useState('grad-cyberpunk');
-  const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
-  const [customBgImage, setCustomBgImage] = useState<HTMLImageElement | null>(null);
+  // 배경 · 짤 템플릿 편집 상태
+  const [selectedBackgroundId, setSelectedBackgroundId] = useState('solid-white');
+  const [customBgItems, setCustomBgItems] = useState<CustomBackgroundItem[]>([]);
+  const [activeCustomBgId, setActiveCustomBgId] = useState<string | null>(null);
   const [memeText, setMemeText] = useState('');
+  const [memeLayers, setMemeLayers] = useState<MemeOverlayLayer[]>([]);
+  const [pasteTargetMode, setPasteTargetMode] = useState<PasteTargetMode>('background');
+  const [savedTemplates, setSavedTemplates] = useState<CustomMemeTemplate[]>([]);
+  const [activeSavedTemplateId, setActiveSavedTemplateId] = useState<string | null>(null);
 
+  // 컷 수 · 레이아웃 · 프레임
   const [cutCount, setCutCount] = useState<CutCount>(INITIAL_CUT_COUNT);
   const [selectedLayoutId, setSelectedLayoutId] = useState('4-strip');
   const [selectedFrameId, setSelectedFrameId] = useState('classic-black');
@@ -63,6 +79,11 @@ export function App() {
   const flashTimerRef = useRef<number | null>(null);
   const autoAdvanceTimerRef = useRef<number | null>(null);
 
+  const activeCustomBg = useMemo(
+    () => customBgItems.find((item) => item.id === activeCustomBgId) ?? customBgItems[0] ?? null,
+    [customBgItems, activeCustomBgId]
+  );
+
   const backgroundPreset = useMemo(
     () => getBackgroundPreset(selectedBackgroundId),
     [selectedBackgroundId]
@@ -78,10 +99,8 @@ export function App() {
     }, 3200);
   }, []);
 
-  // 웹캠 스트림 (촬영 모드에서만 활성화해 리소스 절약)
   const webcam = useWebcam(appMode === 'capture');
 
-  // 실시간 MediaPipe 누끼 세그멘테이션
   const { segmentationStatus, segmentationError, captureCurrentFrame } = useSegmentation({
     videoRef: webcam.videoRef,
     canvasRef: previewCanvasRef,
@@ -89,13 +108,15 @@ export function App() {
     isActive: appMode === 'capture',
     isMirrored,
     isSegmentationEnabled,
+    segmentationQuality,
+    cutThreshold,
     edgeFeatherPx,
     backgroundPreset,
-    customBgImage,
+    customBgImage: activeCustomBg?.image ?? null,
     memeText,
+    memeLayers,
   });
 
-  // 현재 촬영 대상 슬롯 계산
   const activeSlotIndex = useMemo(() => {
     if (retakeIndex !== null && retakeIndex < cutCount) {
       return retakeIndex;
@@ -106,7 +127,6 @@ export function App() {
 
   const filledCount = useMemo(() => cuts.filter(Boolean).length, [cuts]);
 
-  // 타이머 정리
   const clearCountdownTimer = useCallback(() => {
     if (countdownTimerRef.current !== null) {
       window.clearInterval(countdownTimerRef.current);
@@ -123,55 +143,239 @@ export function App() {
     };
   }, [clearCountdownTimer]);
 
-  // 업로드한 커스텀 배경 URL 메모리 해제
-  useEffect(() => {
-    return () => {
-      if (customBgUrl) {
-        URL.revokeObjectURL(customBgUrl);
-      }
-    };
-  }, [customBgUrl]);
-
-  const handleUploadCustomBg = useCallback(
-    (file: File) => {
-      if (!file.type.startsWith('image/')) {
-        notify('error', '이미지 파일(PNG, JPG, WebP 등)만 배경으로 등록할 수 있습니다.');
+  const registerCustomBackgroundBlob = useCallback(
+    (blob: Blob, label: string) => {
+      if (!blob.type.startsWith('image/')) {
+        notify('error', '이미지 파일(PNG, JPG, WebP 등)만 등록할 수 있습니다.');
         return;
       }
 
-      const objectUrl = URL.createObjectURL(file);
+      const objectUrl = URL.createObjectURL(blob);
       const img = new Image();
       img.onload = () => {
-        setCustomBgUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return objectUrl;
-        });
-        setCustomBgImage(img);
-        notify('success', `'${file.name}' 이미지를 배경으로 등록했습니다.`);
+        const newItem: CustomBackgroundItem = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: label,
+          url: objectUrl,
+          image: img,
+        };
+        setCustomBgItems((prev) => [newItem, ...prev].slice(0, 6));
+        setActiveCustomBgId(newItem.id);
+        setSelectedBackgroundId('custom-upload');
+        setIsSegmentationEnabled(true);
+        notify('success', `'${label}' 이미지를 배경으로 적용했습니다!`);
       };
       img.onerror = () => {
         URL.revokeObjectURL(objectUrl);
-        notify('error', '이미지를 불러올 수 없습니다. 다른 파일을 선택해 주세요.');
+        notify('error', '이미지를 불러올 수 없습니다.');
       };
       img.src = objectUrl;
     },
     [notify]
   );
 
-  // 컷 수 변경 (2~8장)
+  const addStickerImageBlob = useCallback(
+    (blob: Blob, label: string) => {
+      if (!blob.type.startsWith('image/')) {
+        notify('error', '이미지 파일만 짤 스티커로 추가할 수 있습니다.');
+        return;
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        const newLayer: MemeImageLayer = {
+          id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'image',
+          name: label,
+          url: objectUrl,
+          image: img,
+          x: 0.78,
+          y: 0.28,
+          scale: 0.28,
+          rotation: 0,
+          placement: 'front',
+        };
+        setMemeLayers((prev) => [...prev, newLayer]);
+        notify('success', `'${label}' 스티커를 짤에 추가했습니다!`);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        notify('error', '스티커 이미지를 불러올 수 없습니다.');
+      };
+      img.src = objectUrl;
+    },
+    [notify]
+  );
+
+  const handleUploadCustomBg = useCallback(
+    (file: File) => {
+      registerCustomBackgroundBlob(file, file.name || '업로드 배경');
+    },
+    [registerCustomBackgroundBlob]
+  );
+
+  const handleUploadStickerFile = useCallback(
+    (file: File) => {
+      addStickerImageBlob(file, file.name || '스티커 이미지');
+    },
+    [addStickerImageBlob]
+  );
+
+  const readClipboardImage = useCallback(
+    async (target: PasteTargetMode) => {
+      if (!navigator.clipboard?.read) {
+        notify('info', '이 브라우저에서는 Ctrl+V 단축키로 이미지를 바로 붙여넣어 주세요.');
+        return;
+      }
+      try {
+        const items = await navigator.clipboard.read();
+        for (const clipItem of items) {
+          const imageType = clipItem.types.find((t) => t.startsWith('image/'));
+          if (imageType) {
+            const blob = await clipItem.getType(imageType);
+            if (target === 'sticker') {
+              addStickerImageBlob(blob, '복붙 스티커');
+            } else {
+              registerCustomBackgroundBlob(blob, '클립보드 배경');
+            }
+            return;
+          }
+        }
+        notify('info', '클립보드에 복사된 이미지가 없습니다. 이미지를 복사한 뒤 다시 눌러보세요.');
+      } catch {
+        notify('info', '클립보드 권한이 거부되었거나 지원되지 않습니다. Ctrl+V를 직접 눌러 붙여넣어 주세요.');
+      }
+    },
+    [addStickerImageBlob, notify, registerCustomBackgroundBlob]
+  );
+
+  useEffect(() => {
+    const handleGlobalPaste = (event: ClipboardEvent) => {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            event.preventDefault();
+            if (pasteTargetMode === 'sticker') {
+              addStickerImageBlob(blob, '복붙 스티커');
+            } else {
+              registerCustomBackgroundBlob(blob, '붙여넣은 배경');
+            }
+            return;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('paste', handleGlobalPaste);
+    return () => window.removeEventListener('paste', handleGlobalPaste);
+  }, [addStickerImageBlob, pasteTargetMode, registerCustomBackgroundBlob]);
+
+  const handleAddTextLayer = useCallback(() => {
+    const newText: MemeTextLayer = {
+      id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'text',
+      text: '여기에 짤 문구 입력!',
+      x: 0.5,
+      y: 0.84,
+      fontSize: 8,
+      color: '#fef08a',
+      style: 'outline',
+      placement: 'front',
+    };
+    setMemeLayers((prev) => [...prev, newText]);
+  }, []);
+
+  const handleUpdateLayer = useCallback((id: string, patch: Partial<MemeOverlayLayer>) => {
+    setMemeLayers((prev) =>
+      prev.map((layer) => (layer.id === id ? ({ ...layer, ...patch } as MemeOverlayLayer) : layer))
+    );
+  }, []);
+
+  const handleDeleteLayer = useCallback((id: string) => {
+    setMemeLayers((prev) => prev.filter((layer) => layer.id !== id));
+  }, []);
+
+  const handleClearLayers = useCallback(() => {
+    setMemeLayers([]);
+    notify('info', '추가한 짤 문구·스티커를 모두 비웠습니다.');
+  }, [notify]);
+
+  const handleSaveTemplate = useCallback(
+    (name: string, overwriteId?: string | null) => {
+      const snapshotLayers = memeLayers.map((l) => ({ ...l }));
+      if (overwriteId) {
+        setSavedTemplates((prev) =>
+          prev.map((tpl) =>
+            tpl.id === overwriteId
+              ? {
+                  ...tpl,
+                  name: name || tpl.name,
+                  baseBackgroundId: selectedBackgroundId,
+                  customBgId: activeCustomBg?.id ?? null,
+                  memeText,
+                  layers: snapshotLayers,
+                }
+              : tpl
+          )
+        );
+        notify('success', '내 짤 템플릿 수정 사항을 저장했습니다!');
+        return;
+      }
+
+      const newTpl: CustomMemeTemplate = {
+        id: `tpl-${Date.now()}`,
+        name,
+        baseBackgroundId: selectedBackgroundId,
+        customBgId: activeCustomBg?.id ?? null,
+        memeText,
+        layers: snapshotLayers,
+      };
+      setSavedTemplates((prev) => [newTpl, ...prev]);
+      setActiveSavedTemplateId(newTpl.id);
+      notify('success', `'${name}' 템플릿을 내 짤 목록에 추가했습니다!`);
+    },
+    [activeCustomBg?.id, memeLayers, memeText, notify, selectedBackgroundId]
+  );
+
+  const handleLoadTemplate = useCallback(
+    (templateId: string) => {
+      const tpl = savedTemplates.find((t) => t.id === templateId);
+      if (!tpl) return;
+      setSelectedBackgroundId(tpl.baseBackgroundId);
+      if (tpl.customBgId) setActiveCustomBgId(tpl.customBgId);
+      setMemeText(tpl.memeText);
+      setMemeLayers(tpl.layers.map((l) => ({ ...l })));
+      setActiveSavedTemplateId(tpl.id);
+      setIsSegmentationEnabled(true);
+      notify('info', `'${tpl.name}' 템플릿을 불러왔습니다.`);
+    },
+    [notify, savedTemplates]
+  );
+
+  const handleDeleteTemplate = useCallback((templateId: string) => {
+    setSavedTemplates((prev) => prev.filter((t) => t.id !== templateId));
+    setActiveSavedTemplateId((prev) => (prev === templateId ? null : prev));
+  }, []);
+
   const handleChangeCutCount = useCallback((nextCount: CutCount) => {
     setCutCount(nextCount);
     const matchingLayouts = getLayoutsByCutCount(nextCount);
     if (matchingLayouts.length > 0) {
       setSelectedLayoutId(matchingLayouts[0].id);
     }
-    setCuts((prev) =>
-      Array.from({ length: nextCount }, (_, idx) => prev[idx] ?? null)
-    );
+    setCuts((prev) => Array.from({ length: nextCount }, (_, idx) => prev[idx] ?? null));
     setRetakeIndex((prev) => (prev !== null && prev < nextCount ? prev : null));
   }, []);
 
-  // 실제 프레임 캡처 수행
+  const handleCycleCountdown = useCallback(() => {
+    setCountdownSetting((prev) => (prev === 0 ? 3 : prev === 3 ? 5 : 0));
+  }, []);
+
   const executeCapture = useCallback(
     (targetIndex: number) => {
       const frame = captureCurrentFrame();
@@ -180,7 +384,6 @@ export function App() {
         return;
       }
 
-      // 셔터 플래시 & 사운드
       setIsFlashing(true);
       if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
       flashTimerRef.current = window.setTimeout(() => setIsFlashing(false), 380);
@@ -225,14 +428,13 @@ export function App() {
     [captureCurrentFrame, cutCount, notify, returnToEditorAfterRetake, soundEnabled]
   );
 
-  // 촬영 시작 (즉시 또는 3초/5초 카운트다운)
   const triggerShoot = useCallback(() => {
     if (appMode !== 'capture') return;
     if (webcam.status !== 'ready') return;
     if (countdownValue !== null) return;
 
     if (activeSlotIndex === null) {
-      notify('info', '모든 컷이 채워졌습니다. 다시 찍을 컷을 선택하거나 편집 화면으로 이동해 주세요.');
+      notify('info', '모든 컷이 채워졌습니다. 다시 찍을 컷을 선택하거나 편집·저장으로 이동해 주세요.');
       return;
     }
 
@@ -273,14 +475,16 @@ export function App() {
     webcam.status,
   ]);
 
-  // 스페이스바 즉시 촬영 (입력창 포커스 중에는 useSpacebar 내부에서 자동 예외 처리)
   useSpacebar(triggerShoot, appMode === 'capture' && webcam.status === 'ready');
 
-  const handleSelectRetake = useCallback((index: number) => {
-    clearCountdownTimer();
-    setRetakeIndex(index);
-    setReturnToEditorAfterRetake(false);
-  }, [clearCountdownTimer]);
+  const handleSelectRetake = useCallback(
+    (index: number) => {
+      clearCountdownTimer();
+      setRetakeIndex(index);
+      setReturnToEditorAfterRetake(false);
+    },
+    [clearCountdownTimer]
+  );
 
   const handleRetakeFromEditor = useCallback(
     (index: number) => {
@@ -288,7 +492,7 @@ export function App() {
       setRetakeIndex(index);
       setReturnToEditorAfterRetake(true);
       setAppMode('capture');
-      notify('info', `${index + 1}번 컷을 다시 촬영합니다. 스페이스바 또는 촬영 버튼을 눌러주세요.`);
+      notify('info', `${index + 1}번 컷을 다시 촬영합니다. Space 또는 찰칵 버튼을 눌러주세요.`);
     },
     [clearCountdownTimer, notify]
   );
@@ -302,137 +506,182 @@ export function App() {
   }, [clearCountdownTimer, cutCount, notify]);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      {/* 상단 내비게이션 헤더 */}
-      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-pink-500 shadow-lg shadow-fuchsia-600/25">
-              <Sparkles className="h-5 w-5 text-white" />
+    <div className="bg-figjam-dots min-h-screen text-slate-900">
+      {/* 미니멀 라이트 상단 헤더 */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-600 text-white shadow-sm shadow-violet-600/30">
+              <Sparkles className="h-4 w-4" />
             </div>
-            <div>
-              <h1 className="text-base font-extrabold tracking-tight text-white">
-                누끼네컷 <span className="font-medium text-zinc-400">· AI 포토부스 &amp; 짤 메이커</span>
-              </h1>
-              <p className="hidden text-[11px] text-zinc-400 sm:block">
-                웹캠 실시간 인물 분리 · 2~8컷 인생네컷 &amp; 레트로 밈 합성 스튜디오
-              </p>
+            <div className="flex items-baseline gap-2">
+              <h1 className="text-base font-black tracking-tight text-slate-900">누끼네컷</h1>
+              <span className="hidden text-xs font-semibold text-slate-400 sm:inline">
+                AI 포토부스 &amp; 짤 메이커
+              </span>
             </div>
           </div>
 
-          {/* 1단계 촬영 / 2단계 편집 전환 탭 */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-900/90 p-1">
-              <button
-                type="button"
-                onClick={() => setAppMode('capture')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  appMode === 'capture'
-                    ? 'bg-violet-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                <Camera className="h-3.5 w-3.5" />
-                1. 촬영 ({filledCount}/{cutCount})
-              </button>
-              <button
-                type="button"
-                disabled={filledCount === 0}
-                onClick={() => {
-                  clearCountdownTimer();
-                  setAppMode('editor');
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                  appMode === 'editor'
-                    ? 'bg-violet-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                2. 편집 · 저장
-              </button>
-            </div>
-
-            <span className="hidden items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300 xl:inline-flex">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              서버 전송 없음 · 로컬 브라우저 처리
-            </span>
+          {/* 중앙 2스텝 세그먼트 */}
+          <div className="flex items-center rounded-full border border-slate-200 bg-slate-100/90 p-1">
+            <button
+              type="button"
+              onClick={() => setAppMode('capture')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-extrabold transition ${
+                appMode === 'capture'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Camera className="h-3.5 w-3.5" />
+              1. 촬영 ({filledCount}/{cutCount})
+            </button>
+            <button
+              type="button"
+              disabled={filledCount === 0}
+              onClick={() => {
+                clearCountdownTimer();
+                setAppMode('editor');
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                appMode === 'editor'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              2. 편집 · 저장
+            </button>
           </div>
+
+          <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 md:inline-flex">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            서버 전송 없음 · 100% 브라우저 로컬 처리
+          </span>
         </div>
       </header>
 
-      {/* 메인 콘텐츠 영역 */}
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+      {/* FigJam 도트 작업대 메인 영역 */}
+      <main className="mx-auto max-w-[1440px] px-4 pt-5 sm:px-6">
         {appMode === 'capture' ? (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-            {/* 왼쪽: 가로 웹캠 프리뷰 + 촬영 현황 스트립 */}
-            <div className="flex flex-col gap-4">
-              <CameraStage
-                videoRef={webcam.videoRef}
-                canvasRef={previewCanvasRef}
-                webcamStatus={webcam.status}
-                webcamError={webcam.errorMessage}
-                devices={webcam.devices}
-                selectedDeviceId={webcam.selectedDeviceId}
-                onSelectDevice={webcam.selectDevice}
-                onRetryWebcam={webcam.retry}
-                segmentationStatus={segmentationStatus}
-                segmentationError={segmentationError}
-                isMirrored={isMirrored}
-                onToggleMirror={() => setIsMirrored((prev) => !prev)}
-                isSegmentationEnabled={isSegmentationEnabled}
-                onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
-                edgeFeatherPx={edgeFeatherPx}
-                onChangeEdgeFeather={setEdgeFeatherPx}
-                countdownSetting={countdownSetting}
-                onChangeCountdown={setCountdownSetting}
-                soundEnabled={soundEnabled}
-                onToggleSound={() => setSoundEnabled((prev) => !prev)}
-                countdownValue={countdownValue}
-                isFlashing={isFlashing}
-                activeSlotIndex={activeSlotIndex}
-                isRetaking={retakeIndex !== null}
-                canShoot={webcam.status === 'ready' && activeSlotIndex !== null}
-                onShoot={triggerShoot}
-                onCancelCountdown={clearCountdownTimer}
-              />
+          <>
+            <div className="grid grid-cols-1 gap-5 pb-28 lg:grid-cols-[minmax(0,1fr)_370px]">
+              {/* 좌측: 통합 화이트 카드 (카메라 뷰포트 + Apple Photo Booth 필름 릴) */}
+              <section className="rounded-[24px] border border-slate-200/90 bg-white p-3.5 shadow-[0_14px_40px_rgba(15,23,42,0.07)]">
+                <CameraStage
+                  videoRef={webcam.videoRef}
+                  canvasRef={previewCanvasRef}
+                  webcamStatus={webcam.status}
+                  webcamError={webcam.errorMessage}
+                  devices={webcam.devices}
+                  selectedDeviceId={webcam.selectedDeviceId}
+                  onSelectDevice={webcam.selectDevice}
+                  onRetryWebcam={webcam.retry}
+                  segmentationStatus={segmentationStatus}
+                  segmentationError={segmentationError}
+                  isMirrored={isMirrored}
+                  onToggleMirror={() => setIsMirrored((prev) => !prev)}
+                  isSegmentationEnabled={isSegmentationEnabled}
+                  onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
+                  segmentationQuality={segmentationQuality}
+                  soundEnabled={soundEnabled}
+                  onToggleSound={() => setSoundEnabled((prev) => !prev)}
+                  countdownValue={countdownValue}
+                  isFlashing={isFlashing}
+                  activeSlotIndex={activeSlotIndex}
+                  isRetaking={retakeIndex !== null}
+                  onCancelCountdown={clearCountdownTimer}
+                />
 
-              <FilmStripBar
-                cutCount={cutCount}
-                cuts={cuts}
-                activeSlotIndex={activeSlotIndex}
-                isSegmentationEnabled={isSegmentationEnabled}
-                backgroundPreset={backgroundPreset}
-                customBgUrl={customBgUrl}
-                onSelectRetake={handleSelectRetake}
-                onResetAll={handleResetAllCuts}
-                onProceedToEditor={() => {
-                  clearCountdownTimer();
-                  setAppMode('editor');
-                }}
-              />
+                <FilmStripBar
+                  cutCount={cutCount}
+                  cuts={cuts}
+                  activeSlotIndex={activeSlotIndex}
+                  isSegmentationEnabled={isSegmentationEnabled}
+                  backgroundPreset={backgroundPreset}
+                  customBgUrl={activeCustomBg?.url ?? null}
+                  onSelectRetake={handleSelectRetake}
+                  onResetAll={handleResetAllCuts}
+                  onProceedToEditor={() => {
+                    clearCountdownTimer();
+                    setAppMode('editor');
+                  }}
+                />
+              </section>
+
+              {/* 우측: 하단 플로팅 독과 연동되는 컨텍스트 인스펙터 카드 */}
+              <div className="lg:sticky lg:top-[72px] lg:h-[calc(100vh-160px)]">
+                <ControlPanel
+                  activeTool={activeTool}
+                  onSelectTool={setActiveTool}
+                  cutCount={cutCount}
+                  onChangeCutCount={handleChangeCutCount}
+                  selectedLayoutId={selectedLayoutId}
+                  onSelectLayout={setSelectedLayoutId}
+                  selectedBackgroundId={selectedBackgroundId}
+                  onSelectBackground={setSelectedBackgroundId}
+                  customBgItems={customBgItems}
+                  activeCustomBgId={activeCustomBg?.id ?? null}
+                  onSelectCustomBg={setActiveCustomBgId}
+                  onUploadCustomBg={handleUploadCustomBg}
+                  onPasteClipboardBg={() => void readClipboardImage('background')}
+                  memeText={memeText}
+                  onChangeMemeText={setMemeText}
+                  selectedFrameId={selectedFrameId}
+                  onSelectFrame={setSelectedFrameId}
+                  isSegmentationEnabled={isSegmentationEnabled}
+                  onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
+                  onEnableSegmentation={() => setIsSegmentationEnabled(true)}
+                  segmentationQuality={segmentationQuality}
+                  onChangeSegmentationQuality={setSegmentationQuality}
+                  cutThreshold={cutThreshold}
+                  onChangeCutThreshold={setCutThreshold}
+                  edgeFeatherPx={edgeFeatherPx}
+                  onChangeEdgeFeather={setEdgeFeatherPx}
+                  isMirrored={isMirrored}
+                  onToggleMirror={() => setIsMirrored((prev) => !prev)}
+                  countdownSetting={countdownSetting}
+                  onChangeCountdown={setCountdownSetting}
+                  soundEnabled={soundEnabled}
+                  onToggleSound={() => setSoundEnabled((prev) => !prev)}
+                  memeLayers={memeLayers}
+                  onAddTextLayer={handleAddTextLayer}
+                  onUpdateLayer={handleUpdateLayer}
+                  onDeleteLayer={handleDeleteLayer}
+                  onClearLayers={handleClearLayers}
+                  onUploadStickerFile={handleUploadStickerFile}
+                  onPasteStickerClipboard={() => void readClipboardImage('sticker')}
+                  pasteTargetMode={pasteTargetMode}
+                  onChangePasteTargetMode={setPasteTargetMode}
+                  savedTemplates={savedTemplates}
+                  activeSavedTemplateId={activeSavedTemplateId}
+                  onSaveTemplate={handleSaveTemplate}
+                  onLoadTemplate={handleLoadTemplate}
+                  onDeleteTemplate={handleDeleteTemplate}
+                />
+              </div>
             </div>
 
-            {/* 오른쪽: 배경 테마 / 컷 수·배치 / 프레임 선택 사이드 패널 */}
-            <div className="lg:h-[calc(100vh-116px)] lg:sticky lg:top-[76px]">
-              <ControlPanel
-                cutCount={cutCount}
-                onChangeCutCount={handleChangeCutCount}
-                selectedLayoutId={selectedLayoutId}
-                onSelectLayout={setSelectedLayoutId}
-                selectedBackgroundId={selectedBackgroundId}
-                onSelectBackground={setSelectedBackgroundId}
-                customBgUrl={customBgUrl}
-                onUploadCustomBg={handleUploadCustomBg}
-                memeText={memeText}
-                onChangeMemeText={setMemeText}
-                selectedFrameId={selectedFrameId}
-                onSelectFrame={setSelectedFrameId}
-                isSegmentationEnabled={isSegmentationEnabled}
-                onEnableSegmentation={() => setIsSegmentationEnabled(true)}
-              />
-            </div>
-          </div>
+            {/* FigJam 하단 중앙 플로팅 툴 독 */}
+            <FloatingToolDock
+              activeTool={activeTool}
+              onSelectTool={setActiveTool}
+              layerCount={memeLayers.length}
+              countdownSetting={countdownSetting}
+              onCycleCountdown={handleCycleCountdown}
+              countdownValue={countdownValue}
+              activeSlotIndex={activeSlotIndex}
+              isRetaking={retakeIndex !== null}
+              canShoot={webcam.status === 'ready' && activeSlotIndex !== null}
+              onShoot={triggerShoot}
+              filledCount={filledCount}
+              cutCount={cutCount}
+              onOpenEditor={() => {
+                clearCountdownTimer();
+                setAppMode('editor');
+              }}
+            />
+          </>
         ) : (
           <EditorView
             cutCount={cutCount}
@@ -440,8 +689,11 @@ export function App() {
             layout={layoutPreset}
             frame={framePreset}
             background={backgroundPreset}
-            customBgImage={customBgImage}
-            customBgUrl={customBgUrl}
+            customBgImage={activeCustomBg?.image ?? null}
+            customBgItems={customBgItems}
+            activeCustomBgId={activeCustomBg?.id ?? null}
+            onSelectCustomBg={setActiveCustomBgId}
+            onPasteClipboardBg={() => void readClipboardImage('background')}
             isSegmentationEnabled={isSegmentationEnabled}
             onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
             onSelectLayout={setSelectedLayoutId}
@@ -457,6 +709,20 @@ export function App() {
             onBackToCamera={() => setAppMode('capture')}
             onRetakeCut={handleRetakeFromEditor}
             onNotify={notify}
+            memeLayers={memeLayers}
+            onAddTextLayer={handleAddTextLayer}
+            onUpdateLayer={handleUpdateLayer}
+            onDeleteLayer={handleDeleteLayer}
+            onClearLayers={handleClearLayers}
+            onUploadStickerFile={handleUploadStickerFile}
+            onPasteStickerClipboard={() => void readClipboardImage('sticker')}
+            pasteTargetMode={pasteTargetMode}
+            onChangePasteTargetMode={setPasteTargetMode}
+            savedTemplates={savedTemplates}
+            activeSavedTemplateId={activeSavedTemplateId}
+            onSaveTemplate={handleSaveTemplate}
+            onLoadTemplate={handleLoadTemplate}
+            onDeleteTemplate={handleDeleteTemplate}
           />
         )}
       </main>

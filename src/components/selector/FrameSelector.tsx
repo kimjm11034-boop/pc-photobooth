@@ -8,9 +8,9 @@ interface FrameSelectorProps {
 }
 
 const FRAME_CATEGORIES: Array<{ key: FrameCategory; label: string }> = [
-  { key: 'classic', label: '클래식 & 필름' },
-  { key: 'pattern', label: '파스텔 & 패턴' },
-  { key: 'retro', label: 'Y2K · 레트로 · 매거진' },
+  { key: 'classic', label: '클래식 & 미니멀 (6종)' },
+  { key: 'pattern', label: '파스텔 & 패턴 (5종)' },
+  { key: 'retro', label: '레트로 · 영수증 · 신문 (5종)' },
 ];
 
 export function FrameSelector({ selectedFrameId, onSelectFrame }: FrameSelectorProps) {
@@ -20,8 +20,8 @@ export function FrameSelector({ selectedFrameId, onSelectFrame }: FrameSelectorP
         const frames = FRAME_PRESETS.filter((f) => f.category === key);
         return (
           <div key={key} className="space-y-2">
-            <p className="text-xs font-semibold text-zinc-400">{label}</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <p className="text-[11px] font-extrabold text-slate-500">{label}</p>
+            <div className="grid grid-cols-2 gap-2">
               {frames.map((frame) => {
                 const active = selectedFrameId === frame.id;
                 return (
@@ -29,25 +29,23 @@ export function FrameSelector({ selectedFrameId, onSelectFrame }: FrameSelectorP
                     key={frame.id}
                     type="button"
                     onClick={() => onSelectFrame(frame.id)}
-                    className={`flex items-center gap-2.5 rounded-xl border p-2 text-left transition ${
+                    className={`flex items-center gap-2 rounded-xl border p-2 text-left transition ${
                       active
-                        ? 'border-violet-400 bg-violet-500/15 ring-1 ring-violet-400/50'
-                        : 'border-zinc-800 bg-zinc-950/60 hover:border-zinc-600'
+                        ? 'border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/30'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
                     <span
-                      className="relative h-8 w-8 shrink-0 rounded-lg border border-white/20 shadow-inner"
+                      className="relative h-8 w-8 shrink-0 rounded-lg border border-black/10 shadow-inner"
                       style={{ background: frame.previewCss }}
                     >
                       {active && (
-                        <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/35 text-white">
+                        <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/35 text-white">
                           <Check className="h-4 w-4" />
                         </span>
                       )}
                     </span>
-                    <span className="truncate text-xs font-semibold text-zinc-100">
-                      {frame.name}
-                    </span>
+                    <span className="truncate text-xs font-bold text-slate-800">{frame.name}</span>
                   </button>
                 );
               })}

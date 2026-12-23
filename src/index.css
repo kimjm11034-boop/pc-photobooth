@@ -6,7 +6,14 @@
   }
 }
 
-/* 커스텀 스크롤바 */
+/* FigJam 스타일 도트 그리드 작업대 배경 */
+.bg-figjam-dots {
+  background-color: #f8fafc;
+  background-image: radial-gradient(#cbd5e1 1.25px, transparent 1.25px);
+  background-size: 20px 20px;
+}
+
+/* 라이트 테마 커스텀 스크롤바 */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -15,11 +22,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.25);
+  background: rgba(148, 163, 184, 0.45);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.45);
+  background: rgba(100, 116, 139, 0.65);
 }
 
 @keyframes shutter-flash {

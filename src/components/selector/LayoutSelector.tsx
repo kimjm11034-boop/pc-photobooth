@@ -24,9 +24,7 @@ function LayoutMiniPreview({ layout, active }: { layout: LayoutPreset; active: b
     <div className="flex h-14 w-12 shrink-0 items-center justify-center">
       <div
         className={`relative rounded border p-1 transition ${
-          active
-            ? 'border-violet-300 bg-violet-500/20'
-            : 'border-zinc-700 bg-zinc-900'
+          active ? 'border-violet-500 bg-violet-100/70' : 'border-slate-300 bg-slate-100'
         }`}
         style={{ width: `${Math.max(22, Math.round(w))}px`, height: `${Math.max(22, Math.round(h))}px` }}
       >
@@ -34,9 +32,7 @@ function LayoutMiniPreview({ layout, active }: { layout: LayoutPreset; active: b
           {layout.slots.map((slot, idx) => (
             <div
               key={idx}
-              className={`absolute rounded-[2px] ${
-                active ? 'bg-violet-300/90' : 'bg-zinc-500/70'
-              }`}
+              className={`absolute rounded-[2px] ${active ? 'bg-violet-600/85' : 'bg-slate-400/75'}`}
               style={{
                 left: `${slot.x * 100}%`,
                 top: `${slot.y * 100}%`,
@@ -66,8 +62,10 @@ export function LayoutSelector({
       {showCutCountPicker && onChangeCutCount && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-zinc-400">촬영 컷 수 (2 ~ 8장)</p>
-            <span className="text-xs font-bold text-violet-300">{cutCount}컷 선택됨</span>
+            <p className="text-[11px] font-extrabold text-slate-500">촬영 컷 수 (2 ~ 8장)</p>
+            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
+              {cutCount}컷
+            </span>
           </div>
           <div className="grid grid-cols-7 gap-1.5">
             {AVAILABLE_CUT_COUNTS.map((count) => {
@@ -77,13 +75,13 @@ export function LayoutSelector({
                   key={count}
                   type="button"
                   onClick={() => onChangeCutCount(count)}
-                  className={`rounded-xl py-2 text-xs font-bold transition ${
+                  className={`rounded-xl py-2 text-xs font-extrabold transition ${
                     active
-                      ? 'bg-violet-600 text-white shadow-sm shadow-violet-600/35'
-                      : 'border border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  {count}장
+                  {count}
                 </button>
               );
             })}
@@ -92,7 +90,7 @@ export function LayoutSelector({
       )}
 
       <div className="space-y-2">
-        <p className="text-xs font-semibold text-zinc-400">{cutCount}장 사진 배치 시안</p>
+        <p className="text-[11px] font-extrabold text-slate-500">{cutCount}장 사진 배치 시안</p>
         <div className="space-y-2">
           {layouts.map((layout) => {
             const active = layout.id === selectedLayoutId;
@@ -103,15 +101,15 @@ export function LayoutSelector({
                 onClick={() => onSelectLayout(layout.id)}
                 className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ${
                   active
-                    ? 'border-violet-400 bg-violet-500/15 ring-1 ring-violet-400/40'
-                    : 'border-zinc-800 bg-zinc-950/60 hover:border-zinc-600'
+                    ? 'border-violet-500 bg-violet-50/75 ring-1 ring-violet-500/25'
+                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                 }`}
               >
                 <LayoutMiniPreview layout={layout} active={active} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-zinc-100">{layout.name}</p>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">{layout.description}</p>
-                  <p className="mt-1 font-mono text-[10px] text-zinc-500">
+                  <p className="truncate text-xs font-extrabold text-slate-900">{layout.name}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">{layout.description}</p>
+                  <p className="mt-1 font-mono text-[10px] text-slate-400">
                     {layout.canvasWidth} × {layout.canvasHeight}px
                   </p>
                 </div>

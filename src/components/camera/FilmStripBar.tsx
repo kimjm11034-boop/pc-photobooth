@@ -13,6 +13,7 @@ interface FilmStripBarProps {
   onProceedToEditor: () => void;
 }
 
+/** Apple Photo Booth 스타일 하단 필름 릴 */
 export function FilmStripBar({
   cutCount,
   cuts,
@@ -28,34 +29,33 @@ export function FilmStripBar({
   const isComplete = filledCount === cutCount;
 
   return (
-    <div className="rounded-2xl border border-zinc-800/90 bg-zinc-900/75 p-4 backdrop-blur-md">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-sm font-bold text-zinc-100">촬영 현황</h2>
+    <div className="mt-3 border-t border-slate-100 pt-3">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
               isComplete
-                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                : 'bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30'
+                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                : 'bg-violet-50 text-violet-700 ring-1 ring-violet-200'
             }`}
           >
             {isComplete && <CheckCircle2 className="h-3.5 w-3.5" />}
             {filledCount} / {cutCount}장 촬영 완료
           </span>
-          <span className="hidden text-xs text-zinc-400 sm:inline">
-            마음에 안 드는 컷을 클릭해 해당 컷만 다시 찍을 수 있어요.
+          <span className="hidden text-xs font-medium text-slate-400 sm:inline">
+            컷을 클릭하면 해당 컷만 다시 찍을 수 있어요
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {filledCount > 0 && (
             <button
               type="button"
               onClick={onResetAll}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700/80 bg-zinc-950/70 px-3 py-1.5 text-xs font-semibold text-zinc-300 transition hover:border-rose-500/50 hover:text-rose-300"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              전체 초기화
+              <Trash2 className="h-3 w-3" />
+              초기화
             </button>
           )}
 
@@ -63,20 +63,20 @@ export function FilmStripBar({
             type="button"
             disabled={filledCount === 0}
             onClick={onProceedToEditor}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-35 ${
               isComplete
-                ? 'bg-emerald-500 text-zinc-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400'
-                : 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+                ? 'bg-slate-900 text-white shadow-sm hover:bg-slate-800'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            <span>{isComplete ? '프레임 편집 & 저장하기' : '현재 컷으로 미리 편집'}</span>
+            <span>{isComplete ? '프레임 편집 · 저장' : '미리 편집'}</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* 2~8컷 썸네일 슬롯 그리드 */}
-      <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-4 md:grid-cols-8">
+      {/* 2~8컷 필름 릴 슬롯 */}
+      <div className="grid grid-cols-4 gap-2 sm:grid-cols-4 md:grid-cols-8">
         {Array.from({ length: cutCount }).map((_, idx) => {
           const cut = cuts[idx] ?? null;
           const isTarget = activeSlotIndex === idx;
@@ -100,10 +100,10 @@ export function FilmStripBar({
               onClick={() => onSelectRetake(idx)}
               className={`group relative aspect-[4/3] overflow-hidden rounded-xl border-2 text-left transition ${
                 isTarget
-                  ? 'border-violet-400 ring-2 ring-violet-500/35'
+                  ? 'border-violet-500 bg-violet-50/60 ring-2 ring-violet-500/25'
                   : cut
-                    ? 'border-zinc-700/80 hover:border-violet-400/70'
-                    : 'border-dashed border-zinc-700/70 bg-zinc-950/60 hover:border-zinc-500'
+                    ? 'border-slate-200 hover:border-violet-400'
+                    : 'border-dashed border-slate-200 bg-slate-50/80 hover:border-slate-300'
               }`}
               title={cut ? `${idx + 1}번 컷 다시 찍기` : `${idx + 1}번 컷 선택`}
             >
@@ -114,27 +114,27 @@ export function FilmStripBar({
                     alt={`${idx + 1}번 촬영 컷`}
                     className="h-full w-full object-cover"
                   />
-                  {/* 다시 찍기 호버 오버레이 */}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-zinc-950/65 opacity-0 backdrop-blur-[1px] transition group-hover:opacity-100">
-                    <RotateCcw className="h-4 w-4 text-white" />
-                    <span className="text-[11px] font-bold text-white">다시 찍기</span>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-slate-950/60 opacity-0 backdrop-blur-[1px] transition group-hover:opacity-100">
+                    <RotateCcw className="h-3.5 w-3.5 text-white" />
+                    <span className="text-[10px] font-bold text-white">다시 찍기</span>
                   </div>
                 </div>
               ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-zinc-500">
-                  <span className="text-xs font-bold">{idx + 1}번 컷</span>
-                  <span className="text-[10px]">{isTarget ? '촬영 대기' : '비어 있음'}</span>
+                <div className="flex h-full w-full flex-col items-center justify-center text-slate-400">
+                  <span className={`text-[11px] font-extrabold ${isTarget ? 'text-violet-600' : ''}`}>
+                    {idx + 1}컷
+                  </span>
+                  <span className="text-[9.5px] font-medium">{isTarget ? '대기 중' : '비어있음'}</span>
                 </div>
               )}
 
-              {/* 좌측 상단 순번 배지 */}
               <span
-                className={`absolute left-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-[10px] font-bold ${
+                className={`absolute left-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-md px-1 text-[9.5px] font-extrabold ${
                   isTarget
-                    ? 'bg-violet-500 text-white'
+                    ? 'bg-violet-600 text-white'
                     : cut
-                      ? 'bg-zinc-950/80 text-zinc-100'
-                      : 'bg-zinc-800/80 text-zinc-400'
+                      ? 'bg-slate-900/75 text-white'
+                      : 'bg-slate-200/90 text-slate-500'
                 }`}
               >
                 {idx + 1}

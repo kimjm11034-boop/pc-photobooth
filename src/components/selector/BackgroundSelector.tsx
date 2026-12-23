@@ -1,13 +1,16 @@
-import { useRef } from 'react';
-import { Upload, Check } from 'lucide-react';
-import { BACKGROUND_PRESETS } from '../../presets/backgrounds';
-import type { BackgroundCategory } from '../../types/photobooth';
+import { useRef, useState } from 'react';
+import { Upload, Check, ClipboardPaste, ImagePlus } from 'lucide-react';
+import { BACKGROUND_PRESETS, getBackgroundPreset } from '../../presets/backgrounds';
+import type { BackgroundCategory, CustomBackgroundItem } from '../../types/photobooth';
 
 interface BackgroundSelectorProps {
   selectedBackgroundId: string;
   onSelectBackground: (id: string) => void;
-  customBgUrl: string | null;
+  customBgItems: CustomBackgroundItem[];
+  activeCustomBgId: string | null;
+  onSelectCustomBg: (itemId: string) => void;
   onUploadCustomBg: (file: File) => void;
+  onPasteClipboardBg: () => void;
   memeText: string;
   onChangeMemeText: (text: string) => void;
   isSegmentationEnabled: boolean;
@@ -15,23 +18,28 @@ interface BackgroundSelectorProps {
 }
 
 const CATEGORY_META: Array<{ key: BackgroundCategory; label: string }> = [
-  { key: 'solid', label: '단색 스튜디오' },
-  { key: 'gradient', label: '그라데이션 & 네온' },
-  { key: 'meme', label: '레트로 · 짤 템플릿' },
-  { key: 'custom', label: '내 이미지 업로드' },
+  { key: 'custom', label: '내 이미지 배경 (파일 · 드래그 · Ctrl+V)' },
+  { key: 'solid', label: '단색 스튜디오 (6종)' },
+  { key: 'meme', label: '상황별 짤 템플릿 (12종)' },
 ];
 
 export function BackgroundSelector({
   selectedBackgroundId,
   onSelectBackground,
-  customBgUrl,
+  customBgItems,
+  activeCustomBgId,
+  onSelectCustomBg,
   onUploadCustomBg,
+  onPasteClipboardBg,
   memeText,
   onChangeMemeText,
   isSegmentationEnabled,
   onEnableSegmentation,
 }: BackgroundSelectorProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const selectedPreset = getBackgroundPreset(selectedBackgroundId);
 
   const handleSelect = (id: string) => {
     onSelectBackground(id);
@@ -48,16 +56,26 @@ export function BackgroundSelector({
     e.target.value = '';
   };
 
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('image/'));
+    if (file) {
+      onUploadCustomBg(file);
+      handleSelect('custom-upload');
+    }
+  };
+
   return (
     <div className="space-y-4">
       {!isSegmentationEnabled && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          <span>배경 테마를 적용하려면 AI 누끼 모드를 켜야 해요.</span>
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+          <span>배경·짤을 적용하려면 누끼 모드를 켜세요.</span>
           {onEnableSegmentation && (
             <button
               type="button"
               onClick={onEnableSegmentation}
-              className="shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 font-bold text-zinc-950 transition hover:bg-amber-300"
+              className="shrink-0 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-extrabold text-white transition hover:bg-amber-600"
             >
               누끼 켜기
             </button>
@@ -65,13 +83,30 @@ export function BackgroundSelector({
         </div>
       )}
 
+      {/* 기본 짤 프리셋 자막 입력창 */}
+      {selectedPreset.supportsMemeText && (
+        <div className="space-y-1.5 rounded-2xl border border-violet-200 bg-violet-50/70 p-3">
+          <label htmlFor="meme-caption-input" className="block text-xs font-extrabold text-violet-900">
+            {selectedPreset.memeTextLabel ?? '짤 자막 문구'} (실시간 반영)
+          </label>
+          <input
+            id="meme-caption-input"
+            type="text"
+            maxLength={28}
+            value={memeText}
+            onChange={(e) => onChangeMemeText(e.target.value)}
+            placeholder={selectedPreset.memeTextPlaceholder ?? '문구를 입력해 주세요'}
+            className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none"
+          />
+        </div>
+      )}
+
       {CATEGORY_META.map(({ key, label }) => {
-        const items = BACKGROUND_PRESETS.filter((item) => item.category === key);
         if (key === 'custom') {
           const isSelected = selectedBackgroundId === 'custom-upload';
           return (
             <div key={key} className="space-y-2">
-              <p className="text-xs font-semibold text-zinc-400">{label}</p>
+              <p className="text-[11px] font-extrabold tracking-tight text-slate-500">{label}</p>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -79,39 +114,83 @@ export function BackgroundSelector({
                 onChange={handleFileChange}
                 className="hidden"
               />
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`flex flex-1 items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-2.5 text-xs font-semibold transition ${
-                    isSelected
-                      ? 'border-violet-400 bg-violet-500/15 text-violet-200'
-                      : 'border-zinc-700 bg-zinc-950/60 text-zinc-300 hover:border-zinc-500 hover:text-white'
-                  }`}
-                >
-                  <Upload className="h-4 w-4" />
-                  <span>{customBgUrl ? '다른 배경 이미지로 바꾸기' : '내 PC에서 배경 이미지 선택'}</span>
-                </button>
-                {customBgUrl && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={handleDrop}
+                className={`rounded-2xl border-2 border-dashed p-3 transition ${
+                  isDragging
+                    ? 'border-violet-500 bg-violet-50'
+                    : isSelected
+                      ? 'border-violet-400 bg-violet-50/50'
+                      : 'border-slate-200 bg-slate-50/70'
+                }`}
+              >
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <ImagePlus className="h-3.5 w-3.5 text-violet-600" />
+                  <span>이미지 파일을 끌어다 놓거나 복사해서 바로 붙여넣으세요.</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => handleSelect('custom-upload')}
-                    className={`relative h-10 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition ${
-                      isSelected ? 'border-violet-400' : 'border-zinc-700 hover:border-zinc-500'
-                    }`}
-                    title="업로드한 배경 적용"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50"
                   >
-                    <img src={customBgUrl} alt="업로드 배경" className="h-full w-full object-cover" />
+                    <Upload className="h-3.5 w-3.5" />
+                    파일 선택
                   </button>
+                  <button
+                    type="button"
+                    onClick={onPasteClipboardBg}
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-2.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-violet-500"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    복사 이미지 복붙
+                  </button>
+                </div>
+
+                {customBgItems.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {customBgItems.map((item) => {
+                      const active = isSelected && activeCustomBgId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectCustomBg(item.id);
+                            handleSelect('custom-upload');
+                          }}
+                          className={`relative h-10 w-14 overflow-hidden rounded-xl border-2 transition ${
+                            active
+                              ? 'border-violet-600 ring-2 ring-violet-500/25'
+                              : 'border-slate-200 hover:border-slate-400'
+                          }`}
+                          title={item.name}
+                        >
+                          <img src={item.url} alt={item.name} className="h-full w-full object-cover" />
+                          {active && (
+                            <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35 text-white">
+                              <Check className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>
           );
         }
 
+        const items = BACKGROUND_PRESETS.filter((item) => item.category === key);
         return (
           <div key={key} className="space-y-2">
-            <p className="text-xs font-semibold text-zinc-400">{label}</p>
+            <p className="text-[11px] font-extrabold tracking-tight text-slate-500">{label}</p>
             <div className="grid grid-cols-2 gap-2">
               {items.map((preset) => {
                 const isSelected = selectedBackgroundId === preset.id;
@@ -120,28 +199,28 @@ export function BackgroundSelector({
                     key={preset.id}
                     type="button"
                     onClick={() => handleSelect(preset.id)}
-                    className={`group relative flex items-center gap-2.5 rounded-xl border p-2 text-left transition ${
+                    className={`group relative flex items-center gap-2 rounded-xl border p-2 text-left transition ${
                       isSelected
-                        ? 'border-violet-400 bg-violet-500/15 ring-1 ring-violet-400/50'
-                        : 'border-zinc-800 bg-zinc-950/60 hover:border-zinc-600'
+                        ? 'border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/30'
+                        : 'border-slate-200/90 bg-white hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
                     <span
-                      className="relative h-8 w-8 shrink-0 rounded-lg border border-white/15 shadow-inner"
+                      className="relative h-8 w-8 shrink-0 rounded-lg border border-black/10 shadow-inner"
                       style={{ background: preset.previewCss }}
                     >
                       {isSelected && (
-                        <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/35 text-white">
+                        <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/35 text-white">
                           <Check className="h-4 w-4" />
                         </span>
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-zinc-100">
+                      <span className="block truncate text-xs font-bold text-slate-800">
                         {preset.name}
                       </span>
                       {preset.badge && (
-                        <span className="mt-0.5 inline-block rounded bg-fuchsia-500/20 px-1.5 py-0.2 text-[10px] font-bold text-fuchsia-300">
+                        <span className="mt-0.5 inline-block rounded-full bg-violet-100 px-1.5 text-[10px] font-extrabold text-violet-700">
                           {preset.badge}
                         </span>
                       )}
@@ -153,24 +232,6 @@ export function BackgroundSelector({
           </div>
         );
       })}
-
-      {/* 뉴스 속보 선택 시 실시간 헤드라인 커스텀 */}
-      {selectedBackgroundId === 'meme-news' && (
-        <div className="space-y-1.5 rounded-xl border border-rose-500/30 bg-rose-950/20 p-3">
-          <label htmlFor="meme-news-headline" className="block text-xs font-semibold text-rose-200">
-            뉴스 속보 자막 문구 (실시간 반영)
-          </label>
-          <input
-            id="meme-news-headline"
-            type="text"
-            maxLength={26}
-            value={memeText}
-            onChange={(e) => onChangeMemeText(e.target.value)}
-            placeholder="오늘도 레전드 표정 경신… 전국 네티즌 들썩"
-            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-rose-400 focus:outline-none"
-          />
-        </div>
-      )}
     </div>
   );
 }

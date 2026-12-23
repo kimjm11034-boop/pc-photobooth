@@ -5,7 +5,9 @@ import type {
   CapturedCut,
   FramePreset,
   LayoutPreset,
+  MemeOverlayLayer,
 } from '../types/photobooth';
+import { drawMemeLayers } from './memeLayers';
 
 const imageCache = new Map<string, Promise<HTMLImageElement>>();
 
@@ -38,6 +40,7 @@ export interface CompositeRenderParams {
   footerText: string;
   showDate: boolean;
   memeText: string;
+  memeLayers: MemeOverlayLayer[];
 }
 
 export function formatKoreanDate(date = new Date()): string {
@@ -62,6 +65,7 @@ export async function renderCompositeCanvas(
     footerText,
     showDate,
     memeText,
+    memeLayers,
   } = params;
 
   const { canvasWidth: w, canvasHeight: h, borderRadius, footerHeight } = layout;
@@ -109,21 +113,27 @@ export async function renderCompositeCanvas(
 
     if (entry) {
       if (entry.useCutout) {
-        // 슬롯 내부 좌표계로 이동 후 배경 + 누끼 + 전경 밈 오버레이 순서로 합성
+        // 슬롯 내부 좌표계로 이동 후 배경 + 뒤 레이어 + 누끼 + 전경 밈 + 앞 레이어 순서로 합성
         ctx.save();
         ctx.translate(rect.x, rect.y);
         background.drawBackground(ctx, rect.w, rect.h, {
           customImage: customBgImage,
           memeText,
         });
+        drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'behind');
         drawImageCover(ctx, entry.img, 0, 0, rect.w, rect.h);
         background.drawForegroundOverlay?.(ctx, rect.w, rect.h, {
           customImage: customBgImage,
           memeText,
         });
+        drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'front');
         ctx.restore();
       } else {
         drawImageCover(ctx, entry.img, rect.x, rect.y, rect.w, rect.h);
+        ctx.save();
+        ctx.translate(rect.x, rect.y);
+        drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'front');
+        ctx.restore();
       }
     } else {
       // 빈 슬롯 플레이스홀더
