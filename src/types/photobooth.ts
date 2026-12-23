@@ -51,13 +51,26 @@ export interface CustomMemeTemplate {
   name: string;
   baseBackgroundId: string;
   customBgId: string | null;
-  memeText: string;
+  memeFields: Record<string, string>;
   layers: MemeOverlayLayer[];
+}
+
+export interface TemplateTextZone {
+  key: string;
+  label: string;
+  defaultValue: string;
+  placeholder?: string;
+  maxLength?: number;
+  /** 캔버스 기준 정규화 클릭 영역 (0 ~ 1) */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface BackgroundDrawOptions {
   customImage?: HTMLImageElement | null;
-  memeText?: string;
+  memeFields?: Record<string, string>;
 }
 
 export interface BackgroundPreset {
@@ -66,9 +79,8 @@ export interface BackgroundPreset {
   category: BackgroundCategory;
   badge?: string;
   previewCss: string;
-  supportsMemeText?: boolean;
-  memeTextLabel?: string;
-  memeTextPlaceholder?: string;
+  /** 짤 템플릿 내부의 클릭·수정 가능한 문구/칸 영역 목록 */
+  editableZones?: TemplateTextZone[];
   /** 인물 뒤에 그려지는 배경 */
   drawBackground: (
     ctx: CanvasRenderingContext2D,

@@ -1,6 +1,7 @@
 import {
   FlipHorizontal2,
   Loader2,
+  MousePointerClick,
   RefreshCw,
   Sparkles,
   Video,
@@ -9,9 +10,14 @@ import {
   VolumeX,
   Eye,
 } from 'lucide-react';
-import type { SegmentationQuality } from '../../types/photobooth';
+import type {
+  BackgroundPreset,
+  MemeOverlayLayer,
+  SegmentationQuality,
+} from '../../types/photobooth';
 import type { SegmentationStatus } from '../../hooks/useSegmentation';
 import type { WebcamDevice, WebcamStatus } from '../../hooks/useWebcam';
+import { MemeCanvasOverlay } from './MemeCanvasOverlay';
 
 interface CameraStageProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -36,6 +42,20 @@ interface CameraStageProps {
   activeSlotIndex: number | null;
   isRetaking: boolean;
   onCancelCountdown: () => void;
+  // 캔버스 위 마우스 클릭·드래그 편집 오버레이 연동
+  backgroundPreset: BackgroundPreset;
+  isZoneEditVisible: boolean;
+  onToggleZoneEditVisible: () => void;
+  memeFields: Record<string, string>;
+  onChangeMemeField: (fullKey: string, value: string) => void;
+  onResetMemeField: (fullKey: string) => void;
+  memeLayers: MemeOverlayLayer[];
+  selectedZoneKey: string | null;
+  onSelectZoneKey: (key: string | null) => void;
+  selectedLayerId: string | null;
+  onSelectLayerId: (id: string | null) => void;
+  onUpdateLayer: (id: string, patch: Partial<MemeOverlayLayer>) => void;
+  onDeleteLayer: (id: string) => void;
 }
 
 export function CameraStage({
@@ -61,12 +81,27 @@ export function CameraStage({
   activeSlotIndex,
   isRetaking,
   onCancelCountdown,
+  backgroundPreset,
+  isZoneEditVisible,
+  onToggleZoneEditVisible,
+  memeFields,
+  onChangeMemeField,
+  onResetMemeField,
+  memeLayers,
+  selectedZoneKey,
+  onSelectZoneKey,
+  selectedLayerId,
+  onSelectLayerId,
+  onUpdateLayer,
+  onDeleteLayer,
 }: CameraStageProps) {
   const isCountingDown = countdownValue !== null;
+  const hasEditableItems =
+    (isSegmentationEnabled && (backgroundPreset.editableZones?.length ?? 0) > 0) ||
+    memeLayers.length > 0;
 
   return (
     <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-slate-950 ring-1 ring-slate-200/80">
-      {/* MediaPipe 입력용 숨김 video 요소 */}
       <video
         ref={videoRef}
         playsInline
@@ -75,11 +110,28 @@ export function CameraStage({
         className="pointer-events-none absolute h-px w-px opacity-0"
       />
 
-      {/* 실시간 누끼·배경·짤 레이어 합성 캔버스 */}
       <canvas ref={canvasRef} className="h-full w-full bg-slate-950 object-contain" />
 
+      {/* 짤 템플릿 문구·칸 & 커스텀 스티커 직접 클릭/드래그 영역 오버레이 */}
+      {webcamStatus === 'ready' && !isCountingDown && isZoneEditVisible && hasEditableItems && (
+        <MemeCanvasOverlay
+          backgroundPreset={backgroundPreset}
+          isSegmentationEnabled={isSegmentationEnabled}
+          memeFields={memeFields}
+          onChangeMemeField={onChangeMemeField}
+          onResetMemeField={onResetMemeField}
+          memeLayers={memeLayers}
+          selectedZoneKey={selectedZoneKey}
+          onSelectZoneKey={onSelectZoneKey}
+          selectedLayerId={selectedLayerId}
+          onSelectLayerId={onSelectLayerId}
+          onUpdateLayer={onUpdateLayer}
+          onDeleteLayer={onDeleteLayer}
+        />
+      )}
+
       {/* 상단 미니 플로팅 상태 바 */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-center justify-between gap-2">
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -103,6 +155,22 @@ export function CameraStage({
             )}
           </button>
 
+          {hasEditableItems && (
+            <button
+              type="button"
+              onClick={onToggleZoneEditVisible}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shadow-sm backdrop-blur-md transition ${
+                isZoneEditVisible
+                  ? 'bg-sky-500 text-white hover:bg-sky-400'
+                  : 'bg-white/90 text-slate-800 hover:bg-white'
+              }`}
+              title="화면 위 문구/칸 영역을 클릭해 직접 수정하기"
+            >
+              <MousePointerClick className="h-3.5 w-3.5" />
+              영역 클릭 편집 {isZoneEditVisible ? 'ON' : 'OFF'}
+            </button>
+          )}
+
           {segmentationStatus === 'loading' && isSegmentationEnabled && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-amber-700 shadow-sm backdrop-blur-md">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -117,7 +185,6 @@ export function CameraStage({
           )}
         </div>
 
-        {/* 우측 퀵 버튼 (카메라 장치, 거울, 사운드) */}
         <div className="pointer-events-auto flex items-center gap-1.5">
           {devices.length > 1 && (
             <div className="flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-xs text-slate-800 shadow-sm backdrop-blur-md">
@@ -163,23 +230,25 @@ export function CameraStage({
         </div>
       </div>
 
-      {/* 하단 우측 단축키 힌트 */}
-      <div className="pointer-events-none absolute bottom-3 right-3 hidden items-center gap-1.5 rounded-full bg-slate-950/65 px-3 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-md sm:inline-flex">
-        <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">Space</kbd>
-        <span>촬영</span>
-        <span className="opacity-40">·</span>
-        <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">Ctrl+V</kbd>
-        <span>이미지 복붙</span>
-      </div>
+      {/* 하단 우측 단축키 힌트 (인라인 입력창이 열려있지 않을 때만 표시) */}
+      {!selectedZoneKey && !selectedLayerId && (
+        <div className="pointer-events-none absolute bottom-3 right-3 z-10 hidden items-center gap-1.5 rounded-full bg-slate-950/65 px-3 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-md sm:inline-flex">
+          <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">Space</kbd>
+          <span>촬영</span>
+          <span className="opacity-40">·</span>
+          <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">Ctrl+V</kbd>
+          <span>복붙</span>
+        </div>
+      )}
 
       {segmentationError && isSegmentationEnabled && (
-        <div className="absolute inset-x-3 bottom-3 rounded-xl border border-amber-200 bg-white/95 px-3.5 py-2 text-xs font-medium text-amber-800 shadow-lg">
+        <div className="absolute inset-x-3 bottom-3 z-20 rounded-xl border border-amber-200 bg-white/95 px-3.5 py-2 text-xs font-medium text-amber-800 shadow-lg">
           {segmentationError}
         </div>
       )}
 
       {webcamStatus === 'loading' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/90 text-white backdrop-blur-sm">
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950/90 text-white backdrop-blur-sm">
           <Loader2 className="h-9 w-9 animate-spin text-violet-400" />
           <p className="text-sm font-bold">웹캠을 연결하고 있습니다...</p>
           <p className="text-xs text-slate-400">브라우저 상단의 카메라 권한을 허용해 주세요.</p>
@@ -187,7 +256,7 @@ export function CameraStage({
       )}
 
       {webcamStatus === 'error' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-950/95 p-6 text-center text-white">
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-slate-950/95 p-6 text-center text-white">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-400">
             <VideoOff className="h-7 w-7" />
           </div>
@@ -207,7 +276,7 @@ export function CameraStage({
       )}
 
       {isCountingDown && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/25 backdrop-blur-[1px]">
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/25 backdrop-blur-[1px]">
           <div
             key={countdownValue}
             className="animate-pop-in flex h-28 w-28 items-center justify-center rounded-full border-4 border-white bg-slate-950/65 text-6xl font-black text-white shadow-[0_0_50px_rgba(124,58,237,0.65)]"
@@ -225,7 +294,7 @@ export function CameraStage({
       )}
 
       {isFlashing && (
-        <div className="animate-shutter-flash pointer-events-none absolute inset-0 bg-white" />
+        <div className="animate-shutter-flash pointer-events-none absolute inset-0 z-40 bg-white" />
       )}
     </div>
   );

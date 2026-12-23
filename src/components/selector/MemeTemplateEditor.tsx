@@ -2,13 +2,17 @@ import { useRef, useState } from 'react';
 import {
   ClipboardPaste,
   ImagePlus,
+  MousePointerClick,
   Plus,
+  RotateCcw,
   Save,
+  Sparkles,
   Trash2,
   Type,
-  Sparkles,
 } from 'lucide-react';
+import { getPresetZoneValue } from '../../presets/backgrounds';
 import type {
+  BackgroundPreset,
   CustomMemeTemplate,
   MemeOverlayLayer,
   MemeTextStyle,
@@ -16,6 +20,14 @@ import type {
 } from '../../types/photobooth';
 
 interface MemeTemplateEditorProps {
+  backgroundPreset: BackgroundPreset;
+  memeFields: Record<string, string>;
+  onChangeMemeField: (fullKey: string, value: string) => void;
+  onResetMemeField: (fullKey: string) => void;
+  selectedZoneKey: string | null;
+  onSelectZoneKey: (key: string | null) => void;
+  selectedLayerId: string | null;
+  onSelectLayerId: (id: string | null) => void;
   layers: MemeOverlayLayer[];
   onAddTextLayer: () => void;
   onUpdateLayer: (id: string, patch: Partial<MemeOverlayLayer>) => void;
@@ -42,6 +54,14 @@ const TEXT_STYLES: Array<{ id: MemeTextStyle; label: string }> = [
 const COLOR_SWATCHES = ['#ffffff', '#fef08a', '#f87171', '#38bdf8', '#4ade80', '#18181b'];
 
 export function MemeTemplateEditor({
+  backgroundPreset,
+  memeFields,
+  onChangeMemeField,
+  onResetMemeField,
+  selectedZoneKey,
+  onSelectZoneKey,
+  selectedLayerId,
+  onSelectLayerId,
   layers,
   onAddTextLayer,
   onUpdateLayer,
@@ -58,10 +78,10 @@ export function MemeTemplateEditor({
   onDeleteTemplate,
 }: MemeTemplateEditorProps) {
   const stickerInputRef = useRef<HTMLInputElement | null>(null);
-  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [templateName, setTemplateName] = useState('');
   const [isDraggingSticker, setIsDraggingSticker] = useState(false);
 
+  const zones = backgroundPreset.editableZones ?? [];
   const selectedLayer =
     layers.find((l) => l.id === selectedLayerId) ?? layers[layers.length - 1] ?? null;
 
@@ -89,7 +109,75 @@ export function MemeTemplateEditor({
 
   return (
     <div className="space-y-4">
-      {/* Ctrl+V 붙여넣기 대상 전환 */}
+      {/* 1) 현재 짤 템플릿 기본 문구·칸 영역 수정 섹션 */}
+      {zones.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-sky-200 bg-sky-50/70 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-extrabold text-sky-900">
+              <MousePointerClick className="h-3.5 w-3.5 text-sky-600" />
+              ‘{backgroundPreset.name}’ 기본 문구·칸 ({zones.length})
+            </p>
+          </div>
+          <p className="text-[11px] font-medium text-sky-700/85">
+            왼쪽 화면의 점선 칸을 마우스로 클릭하거나 아래 칸에서 바로 고칠 수 있어요.
+          </p>
+
+          <div className="space-y-2 pt-0.5">
+            {zones.map((zone) => {
+              const fullKey = `${backgroundPreset.id}.${zone.key}`;
+              const isSelected = selectedZoneKey === fullKey;
+              const value = getPresetZoneValue(backgroundPreset, zone, memeFields);
+              const isModified = memeFields[fullKey] !== undefined && memeFields[fullKey] !== zone.defaultValue;
+
+              return (
+                <div
+                  key={fullKey}
+                  className={`rounded-xl border p-2 transition ${
+                    isSelected
+                      ? 'border-violet-500 bg-white ring-2 ring-violet-500/20'
+                      : 'border-sky-200/80 bg-white/90 hover:border-sky-300'
+                  }`}
+                >
+                  <div className="mb-1 flex items-center justify-between">
+                    <label
+                      htmlFor={`zone-${fullKey}`}
+                      className={`text-[11px] font-extrabold ${isSelected ? 'text-violet-700' : 'text-slate-600'}`}
+                    >
+                      {zone.label}
+                    </label>
+                    {isModified && (
+                      <button
+                        type="button"
+                        onClick={() => onResetMemeField(fullKey)}
+                        className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-400 hover:text-slate-700"
+                        title="기본 문구로 되돌리기"
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" />
+                        초기화
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id={`zone-${fullKey}`}
+                    type="text"
+                    maxLength={zone.maxLength ?? 36}
+                    value={value}
+                    onFocus={() => {
+                      onSelectLayerId(null);
+                      onSelectZoneKey(fullKey);
+                    }}
+                    onChange={(e) => onChangeMemeField(fullKey, e.target.value)}
+                    placeholder={zone.placeholder ?? zone.defaultValue}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 2) Ctrl+V 붙여넣기 대상 전환 */}
       <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px]">
         <span className="font-semibold text-slate-600">
           <kbd className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800">
@@ -123,7 +211,7 @@ export function MemeTemplateEditor({
         </div>
       </div>
 
-      {/* 요소 추가 버튼 3종 + 드롭존 */}
+      {/* 3) 자유 문구 / 이미지 파일 / 복붙 스티커 추가 */}
       <input
         ref={stickerInputRef}
         type="file"
@@ -168,11 +256,13 @@ export function MemeTemplateEditor({
         </button>
       </div>
 
-      {/* 추가된 레이어 선택 칩 목록 */}
+      {/* 4) 추가된 자유 문구/스티커 목록 & 편집 */}
       {layers.length > 0 ? (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-extrabold text-slate-500">추가된 요소 ({layers.length})</span>
+            <span className="text-[11px] font-extrabold text-slate-500">
+              추가한 문구 · 스티커 ({layers.length}) · 화면에서 드래그 이동 가능
+            </span>
             <button
               type="button"
               onClick={onClearLayers}
@@ -189,10 +279,13 @@ export function MemeTemplateEditor({
                 <button
                   key={layer.id}
                   type="button"
-                  onClick={() => setSelectedLayerId(layer.id)}
+                  onClick={() => {
+                    onSelectZoneKey(null);
+                    onSelectLayerId(layer.id);
+                  }}
                   className={`inline-flex max-w-[140px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
                     active
-                      ? 'border-violet-500 bg-violet-50 text-violet-800'
+                      ? 'border-fuchsia-500 bg-fuchsia-50 text-fuchsia-800'
                       : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                   }`}
                 >
@@ -205,7 +298,6 @@ export function MemeTemplateEditor({
             })}
           </div>
 
-          {/* 선택된 레이어 상세 편집 */}
           {selectedLayer && (
             <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -380,12 +472,12 @@ export function MemeTemplateEditor({
           )}
         </div>
       ) : (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-4 text-center text-xs font-medium text-slate-400">
-          위 버튼으로 문구나 이미지 스티커를 추가해 나만의 짤을 꾸며보세요!
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-3 text-center text-xs font-medium text-slate-400">
+          문구나 이미지 스티커를 추가하면 화면에서 마우스로 끌어 위치도 바꿀 수 있어요!
         </div>
       )}
 
-      {/* 나만의 짤 템플릿 저장 / 수정 / 불러오기 */}
+      {/* 5) 나만의 짤 템플릿 저장 / 수정 / 불러오기 */}
       <div className="space-y-2 border-t border-slate-100 pt-3">
         <p className="text-[11px] font-extrabold text-slate-500">나만의 짤 템플릿 저장 · 재사용</p>
         <div className="flex items-center gap-1.5">

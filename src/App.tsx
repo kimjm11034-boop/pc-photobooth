@@ -47,11 +47,14 @@ export function App() {
   const [selectedBackgroundId, setSelectedBackgroundId] = useState('solid-white');
   const [customBgItems, setCustomBgItems] = useState<CustomBackgroundItem[]>([]);
   const [activeCustomBgId, setActiveCustomBgId] = useState<string | null>(null);
-  const [memeText, setMemeText] = useState('');
+  const [memeFields, setMemeFields] = useState<Record<string, string>>({});
   const [memeLayers, setMemeLayers] = useState<MemeOverlayLayer[]>([]);
   const [pasteTargetMode, setPasteTargetMode] = useState<PasteTargetMode>('background');
   const [savedTemplates, setSavedTemplates] = useState<CustomMemeTemplate[]>([]);
   const [activeSavedTemplateId, setActiveSavedTemplateId] = useState<string | null>(null);
+  const [isZoneEditVisible, setIsZoneEditVisible] = useState(true);
+  const [selectedZoneKey, setSelectedZoneKey] = useState<string | null>(null);
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
 
   // 컷 수 · 레이아웃 · 프레임
   const [cutCount, setCutCount] = useState<CutCount>(INITIAL_CUT_COUNT);
@@ -113,7 +116,7 @@ export function App() {
     edgeFeatherPx,
     backgroundPreset,
     customBgImage: activeCustomBg?.image ?? null,
-    memeText,
+    memeFields,
     memeLayers,
   });
 
@@ -197,6 +200,9 @@ export function App() {
           placement: 'front',
         };
         setMemeLayers((prev) => [...prev, newLayer]);
+        setSelectedZoneKey(null);
+        setSelectedLayerId(newLayer.id);
+        setIsZoneEditVisible(true);
         notify('success', `'${label}' 스티커를 짤에 추가했습니다!`);
       };
       img.onerror = () => {
@@ -275,6 +281,30 @@ export function App() {
     return () => window.removeEventListener('paste', handleGlobalPaste);
   }, [addStickerImageBlob, pasteTargetMode, registerCustomBackgroundBlob]);
 
+  const handleSelectBackground = useCallback((id: string) => {
+    setSelectedBackgroundId(id);
+    setSelectedZoneKey(null);
+  }, []);
+
+  const handleSelectTool = useCallback((tool: InspectorTool) => {
+    setActiveTool(tool);
+    if (tool === 'meme-editor') {
+      setIsZoneEditVisible(true);
+    }
+  }, []);
+
+  const handleChangeMemeField = useCallback((fullKey: string, value: string) => {
+    setMemeFields((prev) => ({ ...prev, [fullKey]: value }));
+  }, []);
+
+  const handleResetMemeField = useCallback((fullKey: string) => {
+    setMemeFields((prev) => {
+      const next = { ...prev };
+      delete next[fullKey];
+      return next;
+    });
+  }, []);
+
   const handleAddTextLayer = useCallback(() => {
     const newText: MemeTextLayer = {
       id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -288,6 +318,9 @@ export function App() {
       placement: 'front',
     };
     setMemeLayers((prev) => [...prev, newText]);
+    setSelectedZoneKey(null);
+    setSelectedLayerId(newText.id);
+    setIsZoneEditVisible(true);
   }, []);
 
   const handleUpdateLayer = useCallback((id: string, patch: Partial<MemeOverlayLayer>) => {
@@ -298,16 +331,19 @@ export function App() {
 
   const handleDeleteLayer = useCallback((id: string) => {
     setMemeLayers((prev) => prev.filter((layer) => layer.id !== id));
+    setSelectedLayerId((prev) => (prev === id ? null : prev));
   }, []);
 
   const handleClearLayers = useCallback(() => {
     setMemeLayers([]);
+    setSelectedLayerId(null);
     notify('info', '추가한 짤 문구·스티커를 모두 비웠습니다.');
   }, [notify]);
 
   const handleSaveTemplate = useCallback(
     (name: string, overwriteId?: string | null) => {
       const snapshotLayers = memeLayers.map((l) => ({ ...l }));
+      const snapshotFields = { ...memeFields };
       if (overwriteId) {
         setSavedTemplates((prev) =>
           prev.map((tpl) =>
@@ -317,7 +353,7 @@ export function App() {
                   name: name || tpl.name,
                   baseBackgroundId: selectedBackgroundId,
                   customBgId: activeCustomBg?.id ?? null,
-                  memeText,
+                  memeFields: snapshotFields,
                   layers: snapshotLayers,
                 }
               : tpl
@@ -332,14 +368,14 @@ export function App() {
         name,
         baseBackgroundId: selectedBackgroundId,
         customBgId: activeCustomBg?.id ?? null,
-        memeText,
+        memeFields: snapshotFields,
         layers: snapshotLayers,
       };
       setSavedTemplates((prev) => [newTpl, ...prev]);
       setActiveSavedTemplateId(newTpl.id);
       notify('success', `'${name}' 템플릿을 내 짤 목록에 추가했습니다!`);
     },
-    [activeCustomBg?.id, memeLayers, memeText, notify, selectedBackgroundId]
+    [activeCustomBg?.id, memeFields, memeLayers, notify, selectedBackgroundId]
   );
 
   const handleLoadTemplate = useCallback(
@@ -348,9 +384,11 @@ export function App() {
       if (!tpl) return;
       setSelectedBackgroundId(tpl.baseBackgroundId);
       if (tpl.customBgId) setActiveCustomBgId(tpl.customBgId);
-      setMemeText(tpl.memeText);
+      setMemeFields({ ...tpl.memeFields });
       setMemeLayers(tpl.layers.map((l) => ({ ...l })));
       setActiveSavedTemplateId(tpl.id);
+      setSelectedZoneKey(null);
+      setSelectedLayerId(null);
       setIsSegmentationEnabled(true);
       notify('info', `'${tpl.name}' 템플릿을 불러왔습니다.`);
     },
@@ -591,6 +629,25 @@ export function App() {
                   activeSlotIndex={activeSlotIndex}
                   isRetaking={retakeIndex !== null}
                   onCancelCountdown={clearCountdownTimer}
+                  backgroundPreset={backgroundPreset}
+                  isZoneEditVisible={isZoneEditVisible}
+                  onToggleZoneEditVisible={() => setIsZoneEditVisible((prev) => !prev)}
+                  memeFields={memeFields}
+                  onChangeMemeField={handleChangeMemeField}
+                  onResetMemeField={handleResetMemeField}
+                  memeLayers={memeLayers}
+                  selectedZoneKey={selectedZoneKey}
+                  onSelectZoneKey={(key) => {
+                    setSelectedZoneKey(key);
+                    if (key) setActiveTool('meme-editor');
+                  }}
+                  selectedLayerId={selectedLayerId}
+                  onSelectLayerId={(id) => {
+                    setSelectedLayerId(id);
+                    if (id) setActiveTool('meme-editor');
+                  }}
+                  onUpdateLayer={handleUpdateLayer}
+                  onDeleteLayer={handleDeleteLayer}
                 />
 
                 <FilmStripBar
@@ -613,20 +670,26 @@ export function App() {
               <div className="lg:sticky lg:top-[72px] lg:h-[calc(100vh-160px)]">
                 <ControlPanel
                   activeTool={activeTool}
-                  onSelectTool={setActiveTool}
+                  onSelectTool={handleSelectTool}
                   cutCount={cutCount}
                   onChangeCutCount={handleChangeCutCount}
                   selectedLayoutId={selectedLayoutId}
                   onSelectLayout={setSelectedLayoutId}
+                  backgroundPreset={backgroundPreset}
                   selectedBackgroundId={selectedBackgroundId}
-                  onSelectBackground={setSelectedBackgroundId}
+                  onSelectBackground={handleSelectBackground}
                   customBgItems={customBgItems}
                   activeCustomBgId={activeCustomBg?.id ?? null}
                   onSelectCustomBg={setActiveCustomBgId}
                   onUploadCustomBg={handleUploadCustomBg}
                   onPasteClipboardBg={() => void readClipboardImage('background')}
-                  memeText={memeText}
-                  onChangeMemeText={setMemeText}
+                  memeFields={memeFields}
+                  onChangeMemeField={handleChangeMemeField}
+                  onResetMemeField={handleResetMemeField}
+                  selectedZoneKey={selectedZoneKey}
+                  onSelectZoneKey={setSelectedZoneKey}
+                  selectedLayerId={selectedLayerId}
+                  onSelectLayerId={setSelectedLayerId}
                   selectedFrameId={selectedFrameId}
                   onSelectFrame={setSelectedFrameId}
                   isSegmentationEnabled={isSegmentationEnabled}
@@ -665,7 +728,7 @@ export function App() {
             {/* FigJam 하단 중앙 플로팅 툴 독 */}
             <FloatingToolDock
               activeTool={activeTool}
-              onSelectTool={setActiveTool}
+              onSelectTool={handleSelectTool}
               layerCount={memeLayers.length}
               countdownSetting={countdownSetting}
               onCycleCountdown={handleCycleCountdown}
@@ -698,14 +761,19 @@ export function App() {
             onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
             onSelectLayout={setSelectedLayoutId}
             onSelectFrame={setSelectedFrameId}
-            onSelectBackground={setSelectedBackgroundId}
+            onSelectBackground={handleSelectBackground}
             onUploadCustomBg={handleUploadCustomBg}
             footerText={footerText}
             onChangeFooterText={setFooterText}
             showDate={showDate}
             onToggleShowDate={() => setShowDate((prev) => !prev)}
-            memeText={memeText}
-            onChangeMemeText={setMemeText}
+            memeFields={memeFields}
+            onChangeMemeField={handleChangeMemeField}
+            onResetMemeField={handleResetMemeField}
+            selectedZoneKey={selectedZoneKey}
+            onSelectZoneKey={setSelectedZoneKey}
+            selectedLayerId={selectedLayerId}
+            onSelectLayerId={setSelectedLayerId}
             onBackToCamera={() => setAppMode('capture')}
             onRetakeCut={handleRetakeFromEditor}
             onNotify={notify}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Upload, Check, ClipboardPaste, ImagePlus } from 'lucide-react';
+import { Upload, Check, ClipboardPaste, ImagePlus, MousePointerClick } from 'lucide-react';
 import { BACKGROUND_PRESETS, getBackgroundPreset } from '../../presets/backgrounds';
 import type { BackgroundCategory, CustomBackgroundItem } from '../../types/photobooth';
 
@@ -11,10 +11,9 @@ interface BackgroundSelectorProps {
   onSelectCustomBg: (itemId: string) => void;
   onUploadCustomBg: (file: File) => void;
   onPasteClipboardBg: () => void;
-  memeText: string;
-  onChangeMemeText: (text: string) => void;
   isSegmentationEnabled: boolean;
   onEnableSegmentation?: () => void;
+  onOpenMemeEditor?: () => void;
 }
 
 const CATEGORY_META: Array<{ key: BackgroundCategory; label: string }> = [
@@ -31,15 +30,15 @@ export function BackgroundSelector({
   onSelectCustomBg,
   onUploadCustomBg,
   onPasteClipboardBg,
-  memeText,
-  onChangeMemeText,
   isSegmentationEnabled,
   onEnableSegmentation,
+  onOpenMemeEditor,
 }: BackgroundSelectorProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const selectedPreset = getBackgroundPreset(selectedBackgroundId);
+  const editableZoneCount = selectedPreset.editableZones?.length ?? 0;
 
   const handleSelect = (id: string) => {
     onSelectBackground(id);
@@ -83,21 +82,25 @@ export function BackgroundSelector({
         </div>
       )}
 
-      {/* 기본 짤 프리셋 자막 입력창 */}
-      {selectedPreset.supportsMemeText && (
-        <div className="space-y-1.5 rounded-2xl border border-violet-200 bg-violet-50/70 p-3">
-          <label htmlFor="meme-caption-input" className="block text-xs font-extrabold text-violet-900">
-            {selectedPreset.memeTextLabel ?? '짤 자막 문구'} (실시간 반영)
-          </label>
-          <input
-            id="meme-caption-input"
-            type="text"
-            maxLength={28}
-            value={memeText}
-            onChange={(e) => onChangeMemeText(e.target.value)}
-            placeholder={selectedPreset.memeTextPlaceholder ?? '문구를 입력해 주세요'}
-            className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none"
-          />
+      {/* 현재 선택한 짤 템플릿에 편집 가능한 문구/칸이 있을 때 바로가기 안내 배너 */}
+      {editableZoneCount > 0 && onOpenMemeEditor && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50/80 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-sky-900">
+              문구·칸 {editableZoneCount}곳 직접 수정 가능!
+            </p>
+            <p className="text-[11px] font-medium text-sky-700/85">
+              화면 위 문구 칸을 클릭하거나 짤 편집에서 수정하세요.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenMemeEditor}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-600 px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-sky-500"
+          >
+            <MousePointerClick className="h-3.5 w-3.5" />
+            문구 편집
+          </button>
         </div>
       )}
 
@@ -194,6 +197,7 @@ export function BackgroundSelector({
             <div className="grid grid-cols-2 gap-2">
               {items.map((preset) => {
                 const isSelected = selectedBackgroundId === preset.id;
+                const hasZones = (preset.editableZones?.length ?? 0) > 0;
                 return (
                   <button
                     key={preset.id}
@@ -219,11 +223,18 @@ export function BackgroundSelector({
                       <span className="block truncate text-xs font-bold text-slate-800">
                         {preset.name}
                       </span>
-                      {preset.badge && (
-                        <span className="mt-0.5 inline-block rounded-full bg-violet-100 px-1.5 text-[10px] font-extrabold text-violet-700">
-                          {preset.badge}
-                        </span>
-                      )}
+                      <span className="mt-0.5 flex items-center gap-1">
+                        {preset.badge && (
+                          <span className="inline-block rounded-full bg-violet-100 px-1.5 text-[10px] font-extrabold text-violet-700">
+                            {preset.badge}
+                          </span>
+                        )}
+                        {hasZones && (
+                          <span className="inline-block rounded-full bg-sky-100 px-1.5 text-[9.5px] font-extrabold text-sky-700">
+                            문구수정
+                          </span>
+                        )}
+                      </span>
                     </span>
                   </button>
                 );

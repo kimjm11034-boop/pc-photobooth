@@ -39,7 +39,7 @@ export interface CompositeRenderParams {
   isSegmentationEnabled: boolean;
   footerText: string;
   showDate: boolean;
-  memeText: string;
+  memeFields: Record<string, string>;
   memeLayers: MemeOverlayLayer[];
 }
 
@@ -64,7 +64,7 @@ export async function renderCompositeCanvas(
     isSegmentationEnabled,
     footerText,
     showDate,
-    memeText,
+    memeFields,
     memeLayers,
   } = params;
 
@@ -118,13 +118,13 @@ export async function renderCompositeCanvas(
         ctx.translate(rect.x, rect.y);
         background.drawBackground(ctx, rect.w, rect.h, {
           customImage: customBgImage,
-          memeText,
+          memeFields,
         });
         drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'behind');
         drawImageCover(ctx, entry.img, 0, 0, rect.w, rect.h);
         background.drawForegroundOverlay?.(ctx, rect.w, rect.h, {
           customImage: customBgImage,
-          memeText,
+          memeFields,
         });
         drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'front');
         ctx.restore();

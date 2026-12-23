@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type {
+  BackgroundPreset,
   CountdownSeconds,
   CustomBackgroundItem,
   CustomMemeTemplate,
@@ -33,6 +34,7 @@ interface ControlPanelProps {
   onChangeCutCount: (count: CutCount) => void;
   selectedLayoutId: string;
   onSelectLayout: (id: string) => void;
+  backgroundPreset: BackgroundPreset;
   selectedBackgroundId: string;
   onSelectBackground: (id: string) => void;
   customBgItems: CustomBackgroundItem[];
@@ -40,8 +42,13 @@ interface ControlPanelProps {
   onSelectCustomBg: (itemId: string) => void;
   onUploadCustomBg: (file: File) => void;
   onPasteClipboardBg: () => void;
-  memeText: string;
-  onChangeMemeText: (text: string) => void;
+  memeFields: Record<string, string>;
+  onChangeMemeField: (fullKey: string, value: string) => void;
+  onResetMemeField: (fullKey: string) => void;
+  selectedZoneKey: string | null;
+  onSelectZoneKey: (key: string | null) => void;
+  selectedLayerId: string | null;
+  onSelectLayerId: (id: string | null) => void;
   selectedFrameId: string;
   onSelectFrame: (id: string) => void;
   isSegmentationEnabled: boolean;
@@ -116,6 +123,7 @@ export function ControlPanel({
   onChangeCutCount,
   selectedLayoutId,
   onSelectLayout,
+  backgroundPreset,
   selectedBackgroundId,
   onSelectBackground,
   customBgItems,
@@ -123,8 +131,13 @@ export function ControlPanel({
   onSelectCustomBg,
   onUploadCustomBg,
   onPasteClipboardBg,
-  memeText,
-  onChangeMemeText,
+  memeFields,
+  onChangeMemeField,
+  onResetMemeField,
+  selectedZoneKey,
+  onSelectZoneKey,
+  selectedLayerId,
+  onSelectLayerId,
   selectedFrameId,
   onSelectFrame,
   isSegmentationEnabled,
@@ -214,15 +227,22 @@ export function ControlPanel({
             onSelectCustomBg={onSelectCustomBg}
             onUploadCustomBg={onUploadCustomBg}
             onPasteClipboardBg={onPasteClipboardBg}
-            memeText={memeText}
-            onChangeMemeText={onChangeMemeText}
             isSegmentationEnabled={isSegmentationEnabled}
             onEnableSegmentation={onEnableSegmentation}
+            onOpenMemeEditor={() => onSelectTool('meme-editor')}
           />
         )}
 
         {activeTool === 'meme-editor' && (
           <MemeTemplateEditor
+            backgroundPreset={backgroundPreset}
+            memeFields={memeFields}
+            onChangeMemeField={onChangeMemeField}
+            onResetMemeField={onResetMemeField}
+            selectedZoneKey={selectedZoneKey}
+            onSelectZoneKey={onSelectZoneKey}
+            selectedLayerId={selectedLayerId}
+            onSelectLayerId={onSelectLayerId}
             layers={memeLayers}
             onAddTextLayer={onAddTextLayer}
             onUpdateLayer={onUpdateLayer}

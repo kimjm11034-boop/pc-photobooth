@@ -1,4 +1,4 @@
-import type { BackgroundPreset } from '../types/photobooth';
+import type { BackgroundDrawOptions, BackgroundPreset, TemplateTextZone } from '../types/photobooth';
 
 /** 이미지를 캔버스에 cover(비율 유지 채우기) 방식으로 그립니다. */
 export function drawImageCover(
@@ -51,6 +51,28 @@ function drawStudioSolid(
   grad.addColorStop(1, edgeColor);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
+}
+
+/** 프리셋 영역의 현재 텍스트 값을 반환합니다 (미입력 시 기본값, 빈 문자열 허용 여부는 호출부 제어). */
+export function getZoneValue(
+  presetId: string,
+  key: string,
+  fallback: string,
+  options?: BackgroundDrawOptions
+): string {
+  const fullKey = `${presetId}.${key}`;
+  const val = options?.memeFields?.[fullKey];
+  if (val === undefined) return fallback;
+  return val;
+}
+
+export function getPresetZoneValue(
+  preset: BackgroundPreset,
+  zone: TemplateTextZone,
+  memeFields: Record<string, string>
+): string {
+  const fullKey = `${preset.id}.${zone.key}`;
+  return memeFields[fullKey] !== undefined ? memeFields[fullKey] : zone.defaultValue;
 }
 
 export const BACKGROUND_PRESETS: BackgroundPreset[] = [
@@ -108,9 +130,13 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '속보',
     previewCss: 'linear-gradient(180deg, #0f172a 0%, #1d4ed8 64%, #dc2626 65%, #dc2626 100%)',
-    supportsMemeText: true,
-    memeTextLabel: '속보 헤드라인 자막',
-    memeTextPlaceholder: '오늘도 레전드 표정 경신… 전국 네티즌 들썩',
+    editableZones: [
+      { key: 'liveBadge', label: '생방송 배지', defaultValue: 'LIVE', maxLength: 10, x: 0.035, y: 0.04, w: 0.13, h: 0.085 },
+      { key: 'channel', label: '방송사 로고', defaultValue: 'NBS 24', maxLength: 12, x: 0.815, y: 0.04, w: 0.15, h: 0.085 },
+      { key: 'tag', label: '속보 태그', defaultValue: '속 보', maxLength: 6, x: 0.035, y: 0.775, w: 0.2, h: 0.115 },
+      { key: 'headline', label: '속보 헤드라인', defaultValue: '오늘도 레전드 표정 경신… 전국 네티즌 들썩', maxLength: 30, x: 0.235, y: 0.775, w: 0.73, h: 0.115 },
+      { key: 'ticker', label: '하단 한줄 티커', defaultValue: '● 긴급 속보  실시간 포토부스 현장 연결 중  ● 레전드 짤 탄생 예고', maxLength: 48, x: 0.035, y: 0.89, w: 0.93, h: 0.072 },
+    ],
     drawBackground: (ctx, w, h) => {
       const bg = ctx.createLinearGradient(0, 0, w, h);
       bg.addColorStop(0, '#09112b');
@@ -140,57 +166,64 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     },
     drawForegroundOverlay: (ctx, w, h, options) => {
       ctx.save();
-      const pad = w * 0.035;
-      const liveH = Math.max(24, h * 0.072);
-      const liveW = liveH * 2.55;
+      const padX = w * 0.035;
+      const topY = h * 0.04;
+      const topH = h * 0.085;
 
+      const liveText = getZoneValue('meme-news', 'liveBadge', 'LIVE', options);
+      const channelText = getZoneValue('meme-news', 'channel', 'NBS 24', options);
+      const tagText = getZoneValue('meme-news', 'tag', '속 보', options);
+      const headline = getZoneValue('meme-news', 'headline', '오늘도 레전드 표정 경신… 전국 네티즌 들썩', options);
+      const ticker = getZoneValue('meme-news', 'ticker', '● 긴급 속보  실시간 포토부스 현장 연결 중  ● 레전드 짤 탄생 예고', options);
+
+      // 상단 좌측 LIVE 배지
+      const liveW = w * 0.13;
       ctx.fillStyle = '#dc2626';
-      ctx.fillRect(pad, pad, liveW, liveH);
+      ctx.fillRect(padX, topY, liveW, topH);
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(pad + liveH * 0.42, pad + liveH * 0.5, liveH * 0.16, 0, Math.PI * 2);
+      ctx.arc(padX + topH * 0.38, topY + topH * 0.5, topH * 0.14, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = `900 ${Math.round(liveH * 0.54)}px Pretendard, sans-serif`;
+      ctx.font = `900 ${Math.round(topH * 0.5)}px Pretendard, sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('LIVE', pad + liveH * 0.78, pad + liveH * 0.53);
+      ctx.fillText(liveText, padX + topH * 0.72, topY + topH * 0.53, liveW - topH * 0.85);
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
-      ctx.fillRect(w - pad - liveW * 1.15, pad, liveW * 1.15, liveH);
+      // 상단 우측 방송사 로고
+      const chW = w * 0.15;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.fillRect(w - padX - chW, topY, chW, topH);
       ctx.fillStyle = '#e2e8f0';
-      ctx.font = `800 ${Math.round(liveH * 0.46)}px Pretendard, sans-serif`;
+      ctx.font = `800 ${Math.round(topH * 0.45)}px Pretendard, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('NBS 24', w - pad - liveW * 0.575, pad + liveH * 0.53);
+      ctx.fillText(channelText, w - padX - chW * 0.5, topY + topH * 0.53, chW - 10);
 
-      const barH = h * 0.185;
-      const barY = h - barH - h * 0.04;
+      // 하단 속보 자막 바
+      const barY = h * 0.775;
+      const headH = h * 0.115;
+      const tickH = h * 0.072;
       const tagW = w * 0.2;
 
       ctx.fillStyle = '#dc2626';
-      ctx.fillRect(pad, barY, tagW, barH * 0.62);
+      ctx.fillRect(padX, barY, tagW, headH);
       ctx.fillStyle = '#ffffff';
-      ctx.font = `900 ${Math.round(barH * 0.34)}px Pretendard, sans-serif`;
+      ctx.font = `900 ${Math.round(headH * 0.52)}px Pretendard, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('속 보', pad + tagW / 2, barY + barH * 0.32);
+      ctx.fillText(tagText, padX + tagW / 2, barY + headH * 0.52, tagW - 10);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-      ctx.fillRect(pad + tagW, barY, w - pad * 2 - tagW, barH * 0.62);
+      ctx.fillRect(padX + tagW, barY, w - padX * 2 - tagW, headH);
       ctx.fillStyle = '#0f172a';
-      ctx.font = `900 ${Math.round(barH * 0.3)}px Pretendard, sans-serif`;
+      ctx.font = `900 ${Math.round(headH * 0.46)}px Pretendard, sans-serif`;
       ctx.textAlign = 'left';
-      const headline = options?.memeText?.trim() || '오늘도 레전드 표정 경신… 전국 네티즌 들썩';
-      ctx.fillText(headline.slice(0, 26), pad + tagW + w * 0.025, barY + barH * 0.33);
+      ctx.fillText(headline, padX + tagW + w * 0.022, barY + headH * 0.53, w - padX * 2 - tagW - w * 0.04);
 
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(pad, barY + barH * 0.62, w - pad * 2, barH * 0.38);
+      ctx.fillRect(padX, barY + headH, w - padX * 2, tickH);
       ctx.fillStyle = '#facc15';
-      ctx.font = `700 ${Math.round(barH * 0.2)}px Pretendard, sans-serif`;
-      ctx.fillText(
-        '● 긴급 속보  실시간 포토부스 현장 연결 중  ● 기상 특보: 레전드 짤 탄생 예고',
-        pad + w * 0.02,
-        barY + barH * 0.82
-      );
+      ctx.font = `700 ${Math.round(tickH * 0.48)}px Pretendard, sans-serif`;
+      ctx.fillText(ticker, padX + w * 0.018, barY + headH + tickH * 0.53, w - padX * 2 - w * 0.036);
       ctx.restore();
     },
   },
@@ -200,11 +233,12 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '예능',
     previewCss: 'linear-gradient(180deg, #334155 0%, #1e293b 70%, #facc15 71%, #facc15 100%)',
-    supportsMemeText: true,
-    memeTextLabel: '인터뷰 자막 대사',
-    memeTextPlaceholder: '솔직히 집에 가고 싶습니다...',
+    editableZones: [
+      { key: 'program', label: '프로그램명', defaultValue: '● 인간극장 SPECIAL', maxLength: 20, x: 0.04, y: 0.04, w: 0.28, h: 0.08 },
+      { key: 'speaker', label: '인터뷰 이름표', defaultValue: '익명의 제보자 / 퇴근 희망자', maxLength: 24, x: 0.04, y: 0.71, w: 0.38, h: 0.085 },
+      { key: 'quote', label: '예능 자막 대사', defaultValue: '솔직히 집에 가고 싶습니다...', maxLength: 30, x: 0.05, y: 0.82, w: 0.9, h: 0.13 },
+    ],
     drawBackground: (ctx, w, h) => {
-      // 흐릿한 방송 인터뷰 스튜디오 배경
       const grad = ctx.createLinearGradient(0, 0, w, h);
       grad.addColorStop(0, '#334155');
       grad.addColorStop(0.5, '#1e293b');
@@ -212,7 +246,6 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // 따뜻한 보케 조명 원
       const lights = [
         [0.18, 0.25, 0.16, 'rgba(251, 191, 36, 0.25)'],
         [0.82, 0.22, 0.18, 'rgba(56, 189, 248, 0.22)'],
@@ -230,40 +263,45 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     },
     drawForegroundOverlay: (ctx, w, h, options) => {
       ctx.save();
-      const pad = w * 0.04;
-      // 좌측 상단 프로그램 타이틀 태그
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      const padX = w * 0.04;
+      const topY = h * 0.04;
+
+      const program = getZoneValue('meme-interview', 'program', '● 인간극장 SPECIAL', options);
+      const speaker = getZoneValue('meme-interview', 'speaker', '익명의 제보자 / 퇴근 희망자', options);
+      const rawQuote = getZoneValue('meme-interview', 'quote', '솔직히 집에 가고 싶습니다...', options);
+
+      ctx.fillStyle = 'rgba(0,0,0,0.62)';
       ctx.beginPath();
-      ctx.roundRect(pad, pad, w * 0.26, h * 0.075, 8);
+      ctx.roundRect(padX, topY, w * 0.28, h * 0.08, 8);
       ctx.fill();
       ctx.fillStyle = '#fde047';
       ctx.font = `900 ${Math.round(h * 0.036)}px Pretendard, sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('● 인간극장 SPECIAL', pad + w * 0.018, pad + h * 0.038);
+      ctx.fillText(program, padX + w * 0.016, topY + h * 0.041, w * 0.25);
 
-      // 하단 좌측 이름표
-      const nameY = h * 0.72;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      const nameY = h * 0.71;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
       ctx.beginPath();
-      ctx.roundRect(pad, nameY, w * 0.34, h * 0.08, 6);
+      ctx.roundRect(padX, nameY, w * 0.38, h * 0.085, 6);
       ctx.fill();
       ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(pad, nameY, 6, h * 0.08);
+      ctx.fillRect(padX, nameY, 6, h * 0.085);
       ctx.fillStyle = '#ffffff';
       ctx.font = `800 ${Math.round(h * 0.034)}px Pretendard, sans-serif`;
-      ctx.fillText('익명의 제보자 / 퇴근 희망자', pad + 16, nameY + h * 0.041);
+      ctx.fillText(speaker, padX + 16, nameY + h * 0.044, w * 0.35);
 
-      // 하단 중앙 예능 자막 (굵은 외곽선 + 노란 강조 텍스트)
-      const quote = `"${options?.memeText?.trim() || '솔직히 집에 가고 싶습니다...'}"`;
-      ctx.font = `900 ${Math.round(h * 0.068)}px Pretendard, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = Math.max(6, Math.round(h * 0.014));
-      ctx.strokeStyle = '#09090b';
-      ctx.lineJoin = 'round';
-      ctx.strokeText(quote, w * 0.5, h * 0.885, w * 0.9);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillText(quote, w * 0.5, h * 0.885, w * 0.9);
+      if (rawQuote.trim()) {
+        const quote = rawQuote.startsWith('"') ? rawQuote : `"${rawQuote}"`;
+        ctx.font = `900 ${Math.round(h * 0.068)}px Pretendard, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = Math.max(6, Math.round(h * 0.014));
+        ctx.strokeStyle = '#09090b';
+        ctx.lineJoin = 'round';
+        ctx.strokeText(quote, w * 0.5, h * 0.885, w * 0.9);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(quote, w * 0.5, h * 0.885, w * 0.9);
+      }
       ctx.restore();
     },
   },
@@ -273,9 +311,9 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '직장인',
     previewCss: 'linear-gradient(180deg, #451a03 0%, #b45309 45%, #ef4444 85%, #fde047 100%)',
-    supportsMemeText: true,
-    memeTextLabel: '체념 한마디',
-    memeTextPlaceholder: '괜찮아... 다 잘 될 거야...',
+    editableZones: [
+      { key: 'bubble', label: '체념 말풍선', defaultValue: '괜찮아... 다 잘 될 거야...', maxLength: 24, x: 0.56, y: 0.08, w: 0.39, h: 0.16 },
+    ],
     drawBackground: (ctx, w, h) => {
       const grad = ctx.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, '#451a03');
@@ -284,7 +322,6 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // 뒤에서 타오르는 거대한 불꽃 실루엣
       const flames = [0.08, 0.22, 0.36, 0.52, 0.68, 0.82, 0.94];
       flames.forEach((fx, idx) => {
         const baseW = w * (0.14 + (idx % 2) * 0.04);
@@ -304,18 +341,16 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     },
     drawForegroundOverlay: (ctx, w, h, options) => {
       ctx.save();
-      // 하단 연기/불빛 글로우
       const glow = ctx.createLinearGradient(0, h * 0.72, 0, h);
       glow.addColorStop(0, 'rgba(234, 88, 12, 0)');
       glow.addColorStop(1, 'rgba(234, 88, 12, 0.45)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, h * 0.72, w, h * 0.28);
 
-      // 만화 말풍선
       const bx = w * 0.56;
       const by = h * 0.08;
       const bw = w * 0.39;
-      const bh = h * 0.15;
+      const bh = h * 0.16;
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#18181b';
       ctx.lineWidth = Math.max(3, w * 0.004);
@@ -325,11 +360,11 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.stroke();
 
       ctx.fillStyle = '#18181b';
-      ctx.font = `900 ${Math.round(bh * 0.34)}px Pretendard, sans-serif`;
+      ctx.font = `900 ${Math.round(bh * 0.32)}px Pretendard, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const txt = options?.memeText?.trim() || '괜찮아... 다 잘 될 거야...';
-      ctx.fillText(txt.slice(0, 20), bx + bw / 2, by + bh / 2, bw - 20);
+      const txt = getZoneValue('meme-this-is-fine', 'bubble', '괜찮아... 다 잘 될 거야...', options);
+      ctx.fillText(txt, bx + bw / 2, by + bh / 2, bw - 20);
       ctx.restore();
     },
   },
@@ -339,6 +374,9 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '충격',
     previewCss: 'repeating-conic-gradient(from 0deg, #ffffff 0deg 6deg, #18181b 6deg 9deg)',
+    editableZones: [
+      { key: 'sfx', label: '만화 효과음/대사', defaultValue: '두둥!!', placeholder: '예: 두둥!! / 실화냐?!', maxLength: 18, x: 0.05, y: 0.78, w: 0.9, h: 0.16 },
+    ],
     drawBackground: (ctx, w, h) => {
       const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.7);
       grad.addColorStop(0, '#ffffff');
@@ -367,7 +405,7 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       }
       ctx.restore();
     },
-    drawForegroundOverlay: (ctx, w, h) => {
+    drawForegroundOverlay: (ctx, w, h, options) => {
       const cx = w * 0.5;
       const cy = h * 0.5;
       const maxR = Math.hypot(w, h) * 0.75;
@@ -384,6 +422,19 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
         ctx.lineTo(cx + Math.cos(angle + spread) * maxR, cy + Math.sin(angle + spread) * maxR);
         ctx.closePath();
         ctx.fill();
+      }
+
+      const sfx = getZoneValue('meme-manga', 'sfx', '두둥!!', options);
+      if (sfx.trim()) {
+        ctx.font = `900 ${Math.round(h * 0.11)}px Pretendard, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(8, Math.round(h * 0.022));
+        ctx.strokeStyle = '#ffffff';
+        ctx.strokeText(sfx, w * 0.5, h * 0.86, w * 0.88);
+        ctx.fillStyle = '#09090b';
+        ctx.fillText(sfx, w * 0.5, h * 0.86, w * 0.88);
       }
       ctx.restore();
     },
@@ -447,9 +498,10 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '수배',
     previewCss: 'linear-gradient(180deg, #d6b888 0%, #c29b61 100%)',
-    supportsMemeText: true,
-    memeTextLabel: '현상금 / 죄목 문구',
-    memeTextPlaceholder: '₩ 1,000,000,000 · 너무 귀여운 죄',
+    editableZones: [
+      { key: 'title', label: '수배 상단 타이틀', defaultValue: 'W A N T E D', maxLength: 18, x: 0.04, y: 0.035, w: 0.92, h: 0.17 },
+      { key: 'bounty', label: '현상금 / 죄목 칸', defaultValue: '₩ 1,000,000,000 · 너무 귀여운 죄', maxLength: 32, x: 0.04, y: 0.79, w: 0.92, h: 0.175 },
+    ],
     drawBackground: (ctx, w, h) => {
       const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.1, w * 0.5, h * 0.5, w * 0.78);
       grad.addColorStop(0, '#efe1c1');
@@ -465,23 +517,23 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.lineWidth = Math.max(4, w * 0.006);
       ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
-      // 상단 WANTED 배너
+      const title = getZoneValue('meme-wanted', 'title', 'W A N T E D', options);
+      const bounty = getZoneValue('meme-wanted', 'bounty', '₩ 1,000,000,000 · 너무 귀여운 죄', options);
+
       ctx.fillStyle = 'rgba(239, 225, 193, 0.9)';
       ctx.fillRect(pad + 4, pad + 4, w - pad * 2 - 8, h * 0.17);
       ctx.fillStyle = '#451a03';
-      ctx.font = `900 ${Math.round(h * 0.11)}px Georgia, serif`;
+      ctx.font = `900 ${Math.round(h * 0.105)}px Georgia, Pretendard, serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('W A N T E D', w * 0.5, pad + h * 0.095);
+      ctx.fillText(title, w * 0.5, pad + h * 0.095, w - pad * 4);
 
-      // 하단 현상금 배너
       const footH = h * 0.17;
       ctx.fillStyle = 'rgba(239, 225, 193, 0.92)';
       ctx.fillRect(pad + 4, h - pad - footH - 4, w - pad * 2 - 8, footH);
       ctx.fillStyle = '#7c2d12';
       ctx.font = `900 ${Math.round(h * 0.046)}px Pretendard, Georgia, serif`;
-      const bounty = options?.memeText?.trim() || '₩ 1,000,000,000 · 너무 귀여운 죄';
-      ctx.fillText(bounty.slice(0, 28), w * 0.5, h - pad - footH * 0.5, w - pad * 4);
+      ctx.fillText(bounty, w * 0.5, h - pad - footH * 0.5, w - pad * 4);
       ctx.restore();
     },
   },
@@ -499,7 +551,6 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
 
-      // 성스러운 황금 빛줄기
       const cx = w * 0.5;
       const cy = h * 0.42;
       const maxR = Math.hypot(w, h) * 0.7;
@@ -514,7 +565,6 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
         ctx.fill();
       }
 
-      // 중심 후광 글로우
       const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(w, h) * 0.45);
       halo.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
       halo.addColorStop(0.5, 'rgba(254, 240, 138, 0.55)');
@@ -522,7 +572,6 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = halo;
       ctx.fillRect(0, 0, w, h);
 
-      // 하단 몽글 구름
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       const clouds = [
         [0.12, 0.94, 0.18],
@@ -545,9 +594,10 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '게임',
     previewCss: 'linear-gradient(180deg, #450a0a 0%, #18181b 50%, #7f1d1d 100%)',
-    supportsMemeText: true,
-    memeTextLabel: '보스 이름 / 타이틀',
-    memeTextPlaceholder: 'Lv.99 최종보스 · 월요일의 지배자',
+    editableZones: [
+      { key: 'bossName', label: '보스 이름 · HP바', defaultValue: 'Lv.99 최종보스 · 월요일의 지배자', maxLength: 30, x: 0.04, y: 0.04, w: 0.92, h: 0.145 },
+      { key: 'warning', label: '하단 경고 바', defaultValue: '▲ WARNING !  CHALLENGER APPROACHING  ▲', maxLength: 40, x: 0.02, y: 0.91, w: 0.96, h: 0.085 },
+    ],
     drawBackground: (ctx, w, h) => {
       const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
       grad.addColorStop(0, '#7f1d1d');
@@ -559,25 +609,28 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     drawForegroundOverlay: (ctx, w, h, options) => {
       ctx.save();
       const pad = w * 0.04;
-      // 상단 보스 HP바
+      const topY = h * 0.04;
+      const topH = h * 0.145;
+
+      const bossName = getZoneValue('meme-boss', 'bossName', 'Lv.99 최종보스 · 월요일의 지배자', options);
+      const warning = getZoneValue('meme-boss', 'warning', '▲ WARNING !  CHALLENGER APPROACHING  ▲', options);
+
       ctx.fillStyle = 'rgba(9, 9, 11, 0.82)';
-      ctx.fillRect(pad, pad, w - pad * 2, h * 0.14);
+      ctx.fillRect(pad, topY, w - pad * 2, topH);
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 2;
-      ctx.strokeRect(pad, pad, w - pad * 2, h * 0.14);
+      ctx.strokeRect(pad, topY, w - pad * 2, topH);
 
       ctx.fillStyle = '#fca5a5';
       ctx.font = `900 ${Math.round(h * 0.036)}px Pretendard, monospace`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const bossName = options?.memeText?.trim() || 'Lv.99 최종보스 · 월요일의 지배자';
-      ctx.fillText(bossName.slice(0, 28), pad + 14, pad + h * 0.045);
+      ctx.fillText(bossName, pad + 14, topY + topH * 0.32, w - pad * 2 - 28);
 
-      // 빨간 체력 게이지
       const barX = pad + 14;
-      const barY = pad + h * 0.082;
+      const barY = topY + topH * 0.58;
       const barW = w - pad * 2 - 28;
-      const barH = h * 0.036;
+      const barH = topH * 0.25;
       ctx.fillStyle = '#27272a';
       ctx.fillRect(barX, barY, barW, barH);
       const hpGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
@@ -586,13 +639,12 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = hpGrad;
       ctx.fillRect(barX, barY, barW * 0.88, barH);
 
-      // 하단 경고 스트라이프
       ctx.fillStyle = 'rgba(220, 38, 38, 0.88)';
       ctx.fillRect(0, h - h * 0.085, w, h * 0.085);
       ctx.fillStyle = '#fef08a';
-      ctx.font = `900 ${Math.round(h * 0.038)}px monospace`;
+      ctx.font = `900 ${Math.round(h * 0.036)}px Pretendard, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText('▲ WARNING !  CHALLENGER APPROACHING  ▲', w * 0.5, h - h * 0.042);
+      ctx.fillText(warning, w * 0.5, h - h * 0.042, w * 0.94);
       ctx.restore();
     },
   },
@@ -602,7 +654,10 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '셀럽',
     previewCss: 'linear-gradient(135deg, #450a0a 0%, #991b1b 50%, #fbbf24 100%)',
-    drawBackground: (ctx, w, h) => {
+    editableZones: [
+      { key: 'logo', label: '배경 포토월 문구', defaultValue: '★ VIP AWARDS', maxLength: 16, x: 0.25, y: 0.06, w: 0.5, h: 0.12 },
+    ],
+    drawBackground: (ctx, w, h, options) => {
       const grad = ctx.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, '#2a0808');
       grad.addColorStop(0.65, '#7f1d1d');
@@ -610,21 +665,20 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // 포토월 반복 로고 패턴
+      const logo = getZoneValue('meme-redcarpet', 'logo', '★ VIP AWARDS', options);
       ctx.save();
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
-      ctx.font = `900 ${Math.round(w * 0.034)}px Georgia, serif`;
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+      ctx.font = `900 ${Math.round(w * 0.034)}px Georgia, Pretendard, serif`;
       ctx.textAlign = 'center';
-      const stepX = w * 0.24;
+      const stepX = w * 0.26;
       const stepY = h * 0.16;
       for (let row = 0; row * stepY < h + stepY; row++) {
         const shift = row % 2 === 0 ? 0 : stepX * 0.5;
         for (let col = -1; col * stepX < w + stepX; col++) {
-          ctx.fillText('★ VIP AWARDS', col * stepX + shift, row * stepY);
+          ctx.fillText(logo, col * stepX + shift, row * stepY);
         }
       }
 
-      // 카메라 플래시 빛망울
       const flashes = [
         [0.14, 0.2, 0.14],
         [0.86, 0.18, 0.16],
@@ -658,14 +712,12 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // 성운 글로우
       const nebula = ctx.createRadialGradient(w * 0.78, h * 0.32, 0, w * 0.78, h * 0.32, w * 0.35);
       nebula.addColorStop(0, 'rgba(192, 132, 252, 0.35)');
       nebula.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = nebula;
       ctx.fillRect(0, 0, w, h);
 
-      // 토성 고리 행성
       ctx.save();
       const px = w * 0.82;
       const py = h * 0.25;
@@ -680,11 +732,10 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.ellipse(px, py, pr * 1.9, pr * 0.45, -0.3, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 별빛
       ctx.fillStyle = '#ffffff';
       for (let i = 0; i < 65; i++) {
-        const sx = ((i * 197) % 1000) / 1000 * w;
-        const sy = ((i * 353) % 1000) / 1000 * h;
+        const sx = (((i * 197) % 1000) / 1000) * w;
+        const sy = (((i * 353) % 1000) / 1000) * h;
         const sr = i % 5 === 0 ? 2.5 : 1.3;
         ctx.globalAlpha = 0.4 + (i % 6) * 0.1;
         ctx.beginPath();
@@ -700,15 +751,22 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     category: 'meme',
     badge: '레트로',
     previewCss: 'linear-gradient(180deg, #000080 0%, #000080 18%, #008080 19%, #008080 100%)',
+    editableZones: [
+      { key: 'windowTitle', label: '창 제목 타이틀바', defaultValue: '포토부스98.exe - [실시간 촬영]', maxLength: 30, x: 0.015, y: 0.01, w: 0.82, h: 0.08 },
+      { key: 'statusBar', label: '하단 상태바 문구', defaultValue: '준비 완료 | AI 누끼 드라이버 정상 작동 중', maxLength: 36, x: 0.015, y: 0.925, w: 0.97, h: 0.068 },
+    ],
     drawBackground: (ctx, w, h) => {
       ctx.fillStyle = '#008080';
       ctx.fillRect(0, 0, w, h);
     },
-    drawForegroundOverlay: (ctx, w, h) => {
+    drawForegroundOverlay: (ctx, w, h, options) => {
       ctx.save();
       const border = Math.max(6, Math.round(w * 0.014));
       const titleH = Math.max(26, Math.round(h * 0.075));
-      const statusH = Math.max(20, Math.round(h * 0.055));
+      const statusH = Math.max(20, Math.round(h * 0.06));
+
+      const windowTitle = getZoneValue('meme-win98', 'windowTitle', '포토부스98.exe - [실시간 촬영]', options);
+      const statusBar = getZoneValue('meme-win98', 'statusBar', '준비 완료 | AI 누끼 드라이버 정상 작동 중', options);
 
       ctx.fillStyle = '#c0c0c0';
       ctx.fillRect(0, 0, w, titleH + border);
@@ -726,7 +784,7 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.font = `700 ${Math.round(titleH * 0.46)}px "Malgun Gothic", monospace`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('포토부스98.exe - [실시간 촬영]', border * 2, border * 0.6 + (titleH - border * 0.4) / 2);
+      ctx.fillText(windowTitle, border * 2, border * 0.6 + (titleH - border * 0.4) / 2, w * 0.78);
 
       const btnSize = Math.round(titleH * 0.65);
       const btnY = border * 0.6 + (titleH - border * 0.4 - btnSize) / 2;
@@ -746,7 +804,7 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
       ctx.fillStyle = '#000000';
       ctx.font = `600 ${Math.round(statusH * 0.46)}px "Malgun Gothic", monospace`;
       ctx.textAlign = 'left';
-      ctx.fillText('준비 완료 | AI 누끼 드라이버 정상 작동 중', border * 2, h - statusH / 2 - border * 0.3);
+      ctx.fillText(statusBar, border * 2, h - statusH / 2 - border * 0.3, w - border * 4);
       ctx.restore();
     },
   },

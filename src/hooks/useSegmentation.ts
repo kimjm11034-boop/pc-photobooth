@@ -79,7 +79,7 @@ export interface UseSegmentationParams {
   edgeFeatherPx: number;
   backgroundPreset: BackgroundPreset;
   customBgImage: HTMLImageElement | null;
-  memeText: string;
+  memeFields: Record<string, string>;
   memeLayers: MemeOverlayLayer[];
 }
 
@@ -106,7 +106,7 @@ export function useSegmentation({
   edgeFeatherPx,
   backgroundPreset,
   customBgImage,
-  memeText,
+  memeFields,
   memeLayers,
 }: UseSegmentationParams): UseSegmentationResult {
   const [segmentationStatus, setSegmentationStatus] = useState<SegmentationStatus>('idle');
@@ -127,7 +127,7 @@ export function useSegmentation({
     edgeFeatherPx,
     backgroundPreset,
     customBgImage,
-    memeText,
+    memeFields,
     memeLayers,
   });
 
@@ -140,7 +140,7 @@ export function useSegmentation({
       edgeFeatherPx,
       backgroundPreset,
       customBgImage,
-      memeText,
+      memeFields,
       memeLayers,
     };
   }, [
@@ -151,7 +151,7 @@ export function useSegmentation({
     edgeFeatherPx,
     backgroundPreset,
     customBgImage,
-    memeText,
+    memeFields,
     memeLayers,
   ]);
 
@@ -312,7 +312,7 @@ export function useSegmentation({
         edgeFeatherPx: featherPx,
         backgroundPreset: bgPreset,
         customBgImage: customImg,
-        memeText: caption,
+        memeFields: fields,
         memeLayers: layers,
       } = optionsRef.current;
 
@@ -320,11 +320,11 @@ export function useSegmentation({
       ctx.clearRect(0, 0, w, h);
 
       if (segEnabled && refinedMask) {
-        bgPreset.drawBackground(ctx, w, h, { customImage: customImg, memeText: caption });
+        bgPreset.drawBackground(ctx, w, h, { customImage: customImg, memeFields: fields });
         drawMemeLayers(ctx, w, h, layers, 'behind');
         const personCanvas = buildPersonCutout(sourceImage, refinedMask, w, h, mirrored, featherPx);
         ctx.drawImage(personCanvas, 0, 0, w, h);
-        bgPreset.drawForegroundOverlay?.(ctx, w, h, { customImage: customImg, memeText: caption });
+        bgPreset.drawForegroundOverlay?.(ctx, w, h, { customImage: customImg, memeFields: fields });
         drawMemeLayers(ctx, w, h, layers, 'front');
       } else {
         ctx.save();

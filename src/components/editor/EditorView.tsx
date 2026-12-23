@@ -57,8 +57,13 @@ interface EditorViewProps {
   onChangeFooterText: (text: string) => void;
   showDate: boolean;
   onToggleShowDate: () => void;
-  memeText: string;
-  onChangeMemeText: (text: string) => void;
+  memeFields: Record<string, string>;
+  onChangeMemeField: (fullKey: string, value: string) => void;
+  onResetMemeField: (fullKey: string) => void;
+  selectedZoneKey: string | null;
+  onSelectZoneKey: (key: string | null) => void;
+  selectedLayerId: string | null;
+  onSelectLayerId: (id: string | null) => void;
   onBackToCamera: () => void;
   onRetakeCut: (index: number) => void;
   onNotify: (type: 'success' | 'info' | 'error', message: string) => void;
@@ -99,8 +104,13 @@ export function EditorView({
   onChangeFooterText,
   showDate,
   onToggleShowDate,
-  memeText,
-  onChangeMemeText,
+  memeFields,
+  onChangeMemeField,
+  onResetMemeField,
+  selectedZoneKey,
+  onSelectZoneKey,
+  selectedLayerId,
+  onSelectLayerId,
   onBackToCamera,
   onRetakeCut,
   onNotify,
@@ -141,7 +151,7 @@ export function EditorView({
       isSegmentationEnabled,
       footerText,
       showDate,
-      memeText,
+      memeFields,
       memeLayers,
     }).finally(() => {
       if (!cancelled) {
@@ -161,7 +171,7 @@ export function EditorView({
     isSegmentationEnabled,
     footerText,
     showDate,
-    memeText,
+    memeFields,
     memeLayers,
   ]);
 
@@ -379,16 +389,23 @@ export function EditorView({
                 onSelectCustomBg={onSelectCustomBg}
                 onUploadCustomBg={onUploadCustomBg}
                 onPasteClipboardBg={onPasteClipboardBg}
-                memeText={memeText}
-                onChangeMemeText={onChangeMemeText}
                 isSegmentationEnabled={isSegmentationEnabled}
                 onEnableSegmentation={() => {
                   if (!isSegmentationEnabled) onToggleSegmentation();
                 }}
+                onOpenMemeEditor={() => setActiveTab('meme-editor')}
               />
             )}
             {activeTab === 'meme-editor' && (
               <MemeTemplateEditor
+                backgroundPreset={background}
+                memeFields={memeFields}
+                onChangeMemeField={onChangeMemeField}
+                onResetMemeField={onResetMemeField}
+                selectedZoneKey={selectedZoneKey}
+                onSelectZoneKey={onSelectZoneKey}
+                selectedLayerId={selectedLayerId}
+                onSelectLayerId={onSelectLayerId}
                 layers={memeLayers}
                 onAddTextLayer={onAddTextLayer}
                 onUpdateLayer={onUpdateLayer}
