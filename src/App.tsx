@@ -902,14 +902,7 @@ export function App() {
                   selectedLayerId={selectedLayerId}
                   onSelectLayerId={setSelectedLayerId}
                   isSegmentationEnabled={isSegmentationEnabled}
-                  onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
                   onEnableSegmentation={() => setIsSegmentationEnabled(true)}
-                  isMirrored={isMirrored}
-                  onToggleMirror={() => setIsMirrored((prev) => !prev)}
-                  countdownSetting={countdownSetting}
-                  onChangeCountdown={setCountdownSetting}
-                  soundEnabled={soundEnabled}
-                  onToggleSound={() => setSoundEnabled((prev) => !prev)}
                   memeLayers={memeLayers}
                   onAddTextLayer={handleAddTextLayerLive}
                   onUpdateLayer={handleUpdateLayerLive}
