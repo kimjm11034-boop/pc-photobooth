@@ -1,11 +1,10 @@
-import { drawImageCover } from '../presets/backgrounds';
+import { drawImageCover, getBackgroundPreset } from '../presets/backgrounds';
 import { computeSlotRects } from '../presets/layouts';
 import type {
-  BackgroundPreset,
   CapturedCut,
+  CustomBackgroundItem,
   FramePreset,
   LayoutPreset,
-  MemeOverlayLayer,
 } from '../types/photobooth';
 import { drawMemeLayers } from './memeLayers';
 
@@ -34,13 +33,9 @@ export interface CompositeRenderParams {
   cuts: Array<CapturedCut | null>;
   layout: LayoutPreset;
   frame: FramePreset;
-  background: BackgroundPreset;
-  customBgImage: HTMLImageElement | null;
-  isSegmentationEnabled: boolean;
+  customBgItems: CustomBackgroundItem[];
   footerText: string;
   showDate: boolean;
-  memeFields: Record<string, string>;
-  memeLayers: MemeOverlayLayer[];
 }
 
 export function formatKoreanDate(date = new Date()): string {
@@ -50,24 +45,12 @@ export function formatKoreanDate(date = new Date()): string {
   return `${yyyy}.${mm}.${dd}`;
 }
 
-/** 다컷 포토부스 최종 캔버스를 고해상도로 합성합니다. */
+/** 다컷 포토부스 최종 캔버스를 각 컷의 독립 스타일(배경·짤·문구·스티커)에 맞춰 고해상도로 합성합니다. */
 export async function renderCompositeCanvas(
   canvas: HTMLCanvasElement,
   params: CompositeRenderParams
 ): Promise<void> {
-  const {
-    cuts,
-    layout,
-    frame,
-    background,
-    customBgImage,
-    isSegmentationEnabled,
-    footerText,
-    showDate,
-    memeFields,
-    memeLayers,
-  } = params;
-
+  const { cuts, layout, frame, customBgItems, footerText, showDate } = params;
   const { canvasWidth: w, canvasHeight: h, borderRadius, footerHeight } = layout;
 
   if (canvas.width !== w || canvas.height !== h) {
@@ -78,18 +61,17 @@ export async function renderCompositeCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  // 필요한 컷 이미지 병렬 프리로드
   const rects = computeSlotRects(layout);
   const loadedImages = await Promise.all(
     rects.map(async (_, idx) => {
       const cut = cuts[idx];
       if (!cut) return null;
 
-      const useCutout = isSegmentationEnabled && Boolean(cut.cutoutDataUrl);
+      const useCutout = cut.style.isSegmentationEnabled && Boolean(cut.cutoutDataUrl);
       const src = useCutout && cut.cutoutDataUrl ? cut.cutoutDataUrl : cut.rawDataUrl;
       try {
         const img = await loadImageCached(src);
-        return { img, useCutout };
+        return { img, useCutout, cut };
       } catch {
         return null;
       }
@@ -102,7 +84,7 @@ export async function renderCompositeCanvas(
   frame.drawFrameBackground(ctx, w, h, layout);
   ctx.restore();
 
-  // 2. 각 사진 슬롯 합성
+  // 2. 각 사진 슬롯별 독립 스타일 합성
   rects.forEach((rect, idx) => {
     const entry = loadedImages[idx];
 
@@ -112,31 +94,36 @@ export async function renderCompositeCanvas(
     ctx.clip();
 
     if (entry) {
+      const { style } = entry.cut;
+      const cutBg = getBackgroundPreset(style.backgroundId);
+      const cutCustomImg =
+        customBgItems.find((item) => item.id === style.customBgId)?.image ??
+        customBgItems[0]?.image ??
+        null;
+
       if (entry.useCutout) {
-        // 슬롯 내부 좌표계로 이동 후 배경 + 뒤 레이어 + 누끼 + 전경 밈 + 앞 레이어 순서로 합성
         ctx.save();
         ctx.translate(rect.x, rect.y);
-        background.drawBackground(ctx, rect.w, rect.h, {
-          customImage: customBgImage,
-          memeFields,
+        cutBg.drawBackground(ctx, rect.w, rect.h, {
+          customImage: cutCustomImg,
+          memeFields: style.memeFields,
         });
-        drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'behind');
+        drawMemeLayers(ctx, rect.w, rect.h, style.memeLayers, 'behind');
         drawImageCover(ctx, entry.img, 0, 0, rect.w, rect.h);
-        background.drawForegroundOverlay?.(ctx, rect.w, rect.h, {
-          customImage: customBgImage,
-          memeFields,
+        cutBg.drawForegroundOverlay?.(ctx, rect.w, rect.h, {
+          customImage: cutCustomImg,
+          memeFields: style.memeFields,
         });
-        drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'front');
+        drawMemeLayers(ctx, rect.w, rect.h, style.memeLayers, 'front');
         ctx.restore();
       } else {
         drawImageCover(ctx, entry.img, rect.x, rect.y, rect.w, rect.h);
         ctx.save();
         ctx.translate(rect.x, rect.y);
-        drawMemeLayers(ctx, rect.w, rect.h, memeLayers, 'front');
+        drawMemeLayers(ctx, rect.w, rect.h, style.memeLayers, 'front');
         ctx.restore();
       }
     } else {
-      // 빈 슬롯 플레이스홀더
       ctx.fillStyle = 'rgba(113, 113, 122, 0.2)';
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
       ctx.fillStyle = 'rgba(161, 161, 170, 0.7)';
@@ -148,7 +135,6 @@ export async function renderCompositeCanvas(
 
     ctx.restore();
 
-    // 슬롯 테두리 스트로크
     if (frame.slotStrokeColor && frame.slotStrokeWidth) {
       ctx.save();
       ctx.beginPath();
@@ -222,7 +208,6 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
-/** 고해상도 PNG 파일 즉시 다운로드 */
 export async function downloadCanvasAsPng(canvas: HTMLCanvasElement, prefix = '누끼네컷'): Promise<void> {
   const blob = await canvasToPngBlob(canvas);
   const url = URL.createObjectURL(blob);
@@ -248,7 +233,6 @@ export async function downloadCanvasAsPng(canvas: HTMLCanvasElement, prefix = '�
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** PNG 이미지를 클립보드에 복사 (카카오톡·디스코드 바로 붙여넣기용) */
 export async function copyCanvasToClipboard(canvas: HTMLCanvasElement): Promise<void> {
   if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
     throw new Error('현재 브라우저에서는 이미지 클립보드 복사를 지원하지 않습니다. PNG 저장을 이용해 주세요.');

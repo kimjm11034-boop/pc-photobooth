@@ -1,26 +1,23 @@
 import { ArrowRight, RotateCcw, Trash2, CheckCircle2 } from 'lucide-react';
-import type { BackgroundPreset, CapturedCut, CutCount } from '../../types/photobooth';
+import { getBackgroundPreset } from '../../presets/backgrounds';
+import type { CapturedCut, CustomBackgroundItem, CutCount } from '../../types/photobooth';
 
 interface FilmStripBarProps {
   cutCount: CutCount;
   cuts: Array<CapturedCut | null>;
   activeSlotIndex: number | null;
-  isSegmentationEnabled: boolean;
-  backgroundPreset: BackgroundPreset;
-  customBgUrl: string | null;
+  customBgItems: CustomBackgroundItem[];
   onSelectRetake: (index: number) => void;
   onResetAll: () => void;
   onProceedToEditor: () => void;
 }
 
-/** Apple Photo Booth 스타일 하단 필름 릴 */
+/** Apple Photo Booth 스타일 하단 필름 릴 (각 컷이 자신의 배경·누끼 스타일을 독립 표시) */
 export function FilmStripBar({
   cutCount,
   cuts,
   activeSlotIndex,
-  isSegmentationEnabled,
-  backgroundPreset,
-  customBgUrl,
+  customBgItems,
   onSelectRetake,
   onResetAll,
   onProceedToEditor,
@@ -43,7 +40,7 @@ export function FilmStripBar({
             {filledCount} / {cutCount}장 촬영 완료
           </span>
           <span className="hidden text-xs font-medium text-slate-400 sm:inline">
-            컷을 클릭하면 해당 컷만 다시 찍을 수 있어요
+            컷마다 다른 배경·짤로 찍고 편집 화면에서 컷별로 따로 수정할 수 있어요
           </span>
         </div>
 
@@ -69,28 +66,31 @@ export function FilmStripBar({
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            <span>{isComplete ? '프레임 편집 · 저장' : '미리 편집'}</span>
+            <span>{isComplete ? '컷별 편집 · 저장' : '미리 편집'}</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* 2~8컷 필름 릴 슬롯 */}
       <div className="grid grid-cols-4 gap-2 sm:grid-cols-4 md:grid-cols-8">
         {Array.from({ length: cutCount }).map((_, idx) => {
           const cut = cuts[idx] ?? null;
           const isTarget = activeSlotIndex === idx;
-          const useCutout = Boolean(cut && isSegmentationEnabled && cut.cutoutDataUrl);
+          const cutBg = cut ? getBackgroundPreset(cut.style.backgroundId) : null;
+          const cutCustomUrl = cut?.style.customBgId
+            ? customBgItems.find((i) => i.id === cut.style.customBgId)?.url ?? customBgItems[0]?.url ?? null
+            : customBgItems[0]?.url ?? null;
+          const useCutout = Boolean(cut && cut.style.isSegmentationEnabled && cut.cutoutDataUrl);
 
           const bgStyle: React.CSSProperties =
-            useCutout && backgroundPreset.id === 'custom-upload' && customBgUrl
+            useCutout && cutBg?.id === 'custom-upload' && cutCustomUrl
               ? {
-                  backgroundImage: `url(${customBgUrl})`,
+                  backgroundImage: `url(${cutCustomUrl})`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                 }
-              : useCutout
-                ? { background: backgroundPreset.previewCss }
+              : useCutout && cutBg
+                ? { background: cutBg.previewCss }
                 : {};
 
           return (

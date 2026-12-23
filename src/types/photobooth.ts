@@ -151,11 +151,21 @@ export interface FramePreset {
   ) => void;
 }
 
+export interface CutStyleConfig {
+  backgroundId: string;
+  customBgId: string | null;
+  isSegmentationEnabled: boolean;
+  memeFields: Record<string, string>;
+  memeLayers: MemeOverlayLayer[];
+}
+
 export interface CapturedCut {
   id: string;
   rawDataUrl: string;
   cutoutDataUrl: string | null;
   capturedAt: number;
+  /** 각 컷이 독립적으로 보유하는 배경·짤·문구·스티커 스타일 */
+  style: CutStyleConfig;
 }
 
 export interface ToastMessage {
