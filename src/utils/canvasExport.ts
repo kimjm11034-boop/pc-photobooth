@@ -1,4 +1,4 @@
-import { drawImageCover, getBackgroundPreset } from '../presets/backgrounds';
+import { drawImageCover, getBackgroundPreset, preloadBackgroundAssets } from '../presets/backgrounds';
 import { computeSlotRects } from '../presets/layouts';
 import type {
   CapturedCut,
@@ -66,6 +66,9 @@ export async function renderCompositeCanvas(
     rects.map(async (_, idx) => {
       const cut = cuts[idx];
       if (!cut) return null;
+
+      const cutBg = getBackgroundPreset(cut.style.backgroundId);
+      await preloadBackgroundAssets(cutBg);
 
       const useCutout = cut.style.isSegmentationEnabled && Boolean(cut.cutoutDataUrl);
       const src = useCutout && cut.cutoutDataUrl ? cut.cutoutDataUrl : cut.rawDataUrl;

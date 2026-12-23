@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Upload, Check, ClipboardPaste, ImagePlus, MousePointerClick } from 'lucide-react';
-import { BACKGROUND_PRESETS, getBackgroundPreset } from '../../presets/backgrounds';
+import { BACKGROUND_PRESETS, getBackgroundPreset, getPresetPhotoUrl } from '../../presets/backgrounds';
 import type { BackgroundCategory, CustomBackgroundItem } from '../../types/photobooth';
 
 interface BackgroundSelectorProps {
@@ -241,9 +241,17 @@ export function BackgroundSelector({
                     }`}
                   >
                     <span
-                      className="relative h-8 w-8 shrink-0 rounded-lg border border-black/10 shadow-inner"
-                      style={{ background: preset.previewCss }}
+                      className="relative h-9 w-11 shrink-0 overflow-hidden rounded-lg border border-black/10 shadow-inner"
+                      style={preset.photoFile ? undefined : { background: preset.previewCss }}
                     >
+                      {preset.photoFile && (
+                        <img
+                          src={getPresetPhotoUrl(preset.photoFile)}
+                          alt={preset.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      )}
                       {isSelected && (
                         <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-slate-950/35 text-white">
                           <Check className="h-4 w-4" />

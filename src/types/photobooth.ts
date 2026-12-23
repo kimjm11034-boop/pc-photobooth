@@ -77,6 +77,8 @@ export interface BackgroundPreset {
   category: BackgroundCategory;
   badge?: string;
   previewCss: string;
+  /** public/backgrounds/ 내부 실사 사진 파일명 (있을 경우 썸네일 및 배경에 실사 사진 사용) */
+  photoFile?: string;
   /** 짤 템플릿 내부의 클릭·수정 가능한 문구/칸 영역 목록 */
   editableZones?: TemplateTextZone[];
   /** 인물 뒤에 그려지는 배경 */

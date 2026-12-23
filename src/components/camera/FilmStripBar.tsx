@@ -1,5 +1,5 @@
 import { ArrowRight, RotateCcw, Trash2, CheckCircle2 } from 'lucide-react';
-import { getBackgroundPreset } from '../../presets/backgrounds';
+import { getBackgroundPreset, getPresetPhotoUrl } from '../../presets/backgrounds';
 import type { CapturedCut, CustomBackgroundItem, CutCount } from '../../types/photobooth';
 
 interface FilmStripBarProps {
@@ -89,9 +89,15 @@ export function FilmStripBar({
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                 }
-              : useCutout && cutBg
-                ? { background: cutBg.previewCss }
-                : {};
+              : useCutout && cutBg?.photoFile
+                ? {
+                    backgroundImage: `url(${getPresetPhotoUrl(cutBg.photoFile)})`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
+                  }
+                : useCutout && cutBg
+                  ? { background: cutBg.previewCss }
+                  : {};
 
           return (
             <button
