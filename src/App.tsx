@@ -901,8 +901,6 @@ export function App() {
                   onSelectZoneKey={setSelectedZoneKey}
                   selectedLayerId={selectedLayerId}
                   onSelectLayerId={setSelectedLayerId}
-                  selectedFrameId={selectedFrameId}
-                  onSelectFrame={setSelectedFrameId}
                   isSegmentationEnabled={isSegmentationEnabled}
                   onToggleSegmentation={() => setIsSegmentationEnabled((prev) => !prev)}
                   onEnableSegmentation={() => setIsSegmentationEnabled(true)}

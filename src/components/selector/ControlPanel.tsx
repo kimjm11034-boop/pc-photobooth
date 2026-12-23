@@ -2,7 +2,6 @@ import {
   CheckCircle2,
   Eye,
   FlipHorizontal2,
-  Frame,
   Image as ImageIcon,
   LayoutGrid,
   Settings2,
@@ -23,7 +22,6 @@ import type {
 } from '../../types/photobooth';
 import type { InspectorTool } from '../camera/FloatingToolDock';
 import { BackgroundSelector } from './BackgroundSelector';
-import { FrameSelector } from './FrameSelector';
 import { LayoutSelector } from './LayoutSelector';
 import { MemeTemplateEditor } from './MemeTemplateEditor';
 
@@ -49,8 +47,6 @@ interface ControlPanelProps {
   onSelectZoneKey: (key: string | null) => void;
   selectedLayerId: string | null;
   onSelectLayerId: (id: string | null) => void;
-  selectedFrameId: string;
-  onSelectFrame: (id: string) => void;
   isSegmentationEnabled: boolean;
   onToggleSegmentation: () => void;
   onEnableSegmentation: () => void;
@@ -92,11 +88,6 @@ const TOOL_META: Record<InspectorTool, { title: string; subtitle: string; icon: 
     subtitle: '2~8장 컷 수 및 레이아웃 시안 선택',
     icon: LayoutGrid,
   },
-  frame: {
-    title: '프레임 디자인 (16종)',
-    subtitle: '클래식 · 패턴 · 영수증 · 신문 프레임',
-    icon: Frame,
-  },
   cutout: {
     title: '촬영 설정 · 자동 누끼',
     subtitle: 'AI 자동 배경 제거 · 타이머 · 거울 · 사운드',
@@ -132,8 +123,6 @@ export function ControlPanel({
   onSelectZoneKey,
   selectedLayerId,
   onSelectLayerId,
-  selectedFrameId,
-  onSelectFrame,
   isSegmentationEnabled,
   onToggleSegmentation,
   onEnableSegmentation,
@@ -178,13 +167,12 @@ export function ControlPanel({
         </div>
 
         {/* 빠른 도구 전환 미니 필 */}
-        <div className="mt-3 grid grid-cols-5 gap-1 rounded-xl bg-slate-100 p-1">
+        <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
           {(
             [
               ['background', '배경·짤'],
               ['meme-editor', '짤편집'],
               ['layout', '컷·배치'],
-              ['frame', '프레임'],
               ['cutout', '설정'],
             ] as Array<[InspectorTool, string]>
           ).map(([id, label]) => (
@@ -256,10 +244,6 @@ export function ControlPanel({
             onSelectLayout={onSelectLayout}
             showCutCountPicker
           />
-        )}
-
-        {activeTool === 'frame' && (
-          <FrameSelector selectedFrameId={selectedFrameId} onSelectFrame={onSelectFrame} />
         )}
 
         {activeTool === 'cutout' && (

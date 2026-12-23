@@ -134,7 +134,7 @@ export function EditorView({
   onNotify,
 }: EditorViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [activeTab, setActiveTab] = useState<EditorTab>('background');
+  const [activeTab, setActiveTab] = useState<EditorTab>('frame');
   const [isRendering, setIsRendering] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
@@ -413,10 +413,10 @@ export function EditorView({
         <div className="flex flex-1 flex-col overflow-hidden rounded-[24px] border border-slate-200/90 bg-white shadow-[0_14px_40px_rgba(15,23,42,0.06)]">
           <div className="grid grid-cols-4 gap-1 border-b border-slate-100 p-2">
             {[
-              { id: 'background' as const, label: '배경·짤', icon: ImageIcon },
-              { id: 'meme-editor' as const, label: '짤편집', icon: Type },
               { id: 'frame' as const, label: '프레임', icon: Frame },
               { id: 'layout' as const, label: '배치', icon: LayoutGrid },
+              { id: 'background' as const, label: '배경·짤', icon: ImageIcon },
+              { id: 'meme-editor' as const, label: '짤편집', icon: Type },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;

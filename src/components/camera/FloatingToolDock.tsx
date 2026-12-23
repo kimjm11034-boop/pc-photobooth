@@ -1,6 +1,5 @@
 import {
   Camera,
-  Frame,
   Image as ImageIcon,
   LayoutGrid,
   Settings2,
@@ -10,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { CountdownSeconds } from '../../types/photobooth';
 
-export type InspectorTool = 'background' | 'meme-editor' | 'layout' | 'frame' | 'cutout';
+export type InspectorTool = 'background' | 'meme-editor' | 'layout' | 'cutout';
 
 interface FloatingToolDockProps {
   activeTool: InspectorTool;
@@ -122,15 +121,6 @@ export function FloatingToolDock({
         </button>
 
         <div className="mx-1 h-6 w-px shrink-0 bg-slate-200" />
-
-        <button
-          type="button"
-          onClick={() => onSelectTool('frame')}
-          className={toolButtonClass('frame')}
-        >
-          <Frame className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">프레임</span>
-        </button>
 
         <button
           type="button"
