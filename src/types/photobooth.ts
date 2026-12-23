@@ -4,7 +4,7 @@ export type CutCount = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export type CountdownSeconds = 0 | 3 | 5;
 
-export type BackgroundCategory = 'solid' | 'meme' | 'custom';
+export type BackgroundCategory = 'solid' | 'place' | 'meme' | 'custom';
 
 export type PasteTargetMode = 'background' | 'sticker';
 

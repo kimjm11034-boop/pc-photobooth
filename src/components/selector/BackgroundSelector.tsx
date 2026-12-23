@@ -16,10 +16,19 @@ interface BackgroundSelectorProps {
   onOpenMemeEditor?: () => void;
 }
 
+type CategoryFilter = 'all' | 'place' | 'meme' | 'solid';
+
+const FILTER_PILLS: Array<{ id: CategoryFilter; label: string }> = [
+  { id: 'all', label: '전체' },
+  { id: 'place', label: '장소·상황 (14)' },
+  { id: 'meme', label: '방송·짤 (12)' },
+  { id: 'solid', label: '단색 (6)' },
+];
+
 const CATEGORY_META: Array<{ key: BackgroundCategory; label: string }> = [
-  { key: 'custom', label: '내 이미지 배경 (파일 · 드래그 · Ctrl+V)' },
+  { key: 'place', label: '일상 · 장소 상황극 (14종)' },
+  { key: 'meme', label: '방송 · 임팩트 짤 (12종)' },
   { key: 'solid', label: '단색 스튜디오 (6종)' },
-  { key: 'meme', label: '상황별 짤 템플릿 (12종)' },
 ];
 
 export function BackgroundSelector({
@@ -36,6 +45,7 @@ export function BackgroundSelector({
 }: BackgroundSelectorProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [filter, setFilter] = useState<CategoryFilter>('all');
 
   const selectedPreset = getBackgroundPreset(selectedBackgroundId);
   const editableZoneCount = selectedPreset.editableZones?.length ?? 0;
@@ -65,6 +75,10 @@ export function BackgroundSelector({
     }
   };
 
+  const isCustomSelected = selectedBackgroundId === 'custom-upload';
+  const visibleCategories =
+    filter === 'all' ? CATEGORY_META : CATEGORY_META.filter((c) => c.key === filter);
+
   return (
     <div className="space-y-4">
       {!isSegmentationEnabled && (
@@ -90,7 +104,7 @@ export function BackgroundSelector({
               문구·칸 {editableZoneCount}곳 직접 수정 가능!
             </p>
             <p className="text-[11px] font-medium text-sky-700/85">
-              화면 위 문구 칸을 클릭하거나 짤 편집에서 수정하세요.
+              화면 위 점선 칸을 클릭하거나 짤 편집에서 수정하세요.
             </p>
           </div>
           <button
@@ -104,92 +118,109 @@ export function BackgroundSelector({
         </div>
       )}
 
-      {CATEGORY_META.map(({ key, label }) => {
-        if (key === 'custom') {
-          const isSelected = selectedBackgroundId === 'custom-upload';
-          return (
-            <div key={key} className="space-y-2">
-              <p className="text-[11px] font-extrabold tracking-tight text-slate-500">{label}</p>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={handleDrop}
-                className={`rounded-2xl border-2 border-dashed p-3 transition ${
-                  isDragging
-                    ? 'border-violet-500 bg-violet-50'
-                    : isSelected
-                      ? 'border-violet-400 bg-violet-50/50'
-                      : 'border-slate-200 bg-slate-50/70'
-                }`}
-              >
-                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                  <ImagePlus className="h-3.5 w-3.5 text-violet-600" />
-                  <span>이미지 파일을 끌어다 놓거나 복사해서 바로 붙여넣으세요.</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    파일 선택
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onPasteClipboardBg}
-                    className="flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-2.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-violet-500"
-                  >
-                    <ClipboardPaste className="h-3.5 w-3.5" />
-                    복사 이미지 복붙
-                  </button>
-                </div>
+      {/* 내 이미지 배경 (파일 · 드래그 · Ctrl+V) */}
+      <div className="space-y-2">
+        <p className="text-[11px] font-extrabold tracking-tight text-slate-500">
+          내 이미지 배경 (파일 · 드래그 · Ctrl+V)
+        </p>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          className={`rounded-2xl border-2 border-dashed p-3 transition ${
+            isDragging
+              ? 'border-violet-500 bg-violet-50'
+              : isCustomSelected
+                ? 'border-violet-400 bg-violet-50/50'
+                : 'border-slate-200 bg-slate-50/70'
+          }`}
+        >
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+            <ImagePlus className="h-3.5 w-3.5 text-violet-600" />
+            <span>이미지 파일을 끌어다 놓거나 복사해서 바로 붙여넣으세요.</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              파일 선택
+            </button>
+            <button
+              type="button"
+              onClick={onPasteClipboardBg}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-2.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-violet-500"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              복사 이미지 복붙
+            </button>
+          </div>
 
-                {customBgItems.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {customBgItems.map((item) => {
-                      const active = isSelected && activeCustomBgId === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectCustomBg(item.id);
-                            handleSelect('custom-upload');
-                          }}
-                          className={`relative h-10 w-14 overflow-hidden rounded-xl border-2 transition ${
-                            active
-                              ? 'border-violet-600 ring-2 ring-violet-500/25'
-                              : 'border-slate-200 hover:border-slate-400'
-                          }`}
-                          title={item.name}
-                        >
-                          <img src={item.url} alt={item.name} className="h-full w-full object-cover" />
-                          {active && (
-                            <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35 text-white">
-                              <Check className="h-3.5 w-3.5" />
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+          {customBgItems.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {customBgItems.map((item) => {
+                const active = isCustomSelected && activeCustomBgId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectCustomBg(item.id);
+                      handleSelect('custom-upload');
+                    }}
+                    className={`relative h-10 w-14 overflow-hidden rounded-xl border-2 transition ${
+                      active
+                        ? 'border-violet-600 ring-2 ring-violet-500/25'
+                        : 'border-slate-200 hover:border-slate-400'
+                    }`}
+                    title={item.name}
+                  >
+                    <img src={item.url} alt={item.name} className="h-full w-full object-cover" />
+                    {active && (
+                      <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35 text-white">
+                        <Check className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          );
-        }
+          )}
+        </div>
+      </div>
 
+      {/* 빠른 카테고리 필터 칩 */}
+      <div className="flex flex-wrap gap-1.5">
+        {FILTER_PILLS.map((pill) => (
+          <button
+            key={pill.id}
+            type="button"
+            onClick={() => setFilter(pill.id)}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+              filter === pill.id
+                ? 'bg-slate-900 text-white'
+                : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+            }`}
+          >
+            {pill.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 카테고리별 템플릿 그리드 */}
+      {visibleCategories.map(({ key, label }) => {
         const items = BACKGROUND_PRESETS.filter((item) => item.category === key);
         return (
           <div key={key} className="space-y-2">
